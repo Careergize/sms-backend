@@ -1,13 +1,12 @@
 # SMS Motor Driving School API
 
-Django REST Framework backend using `APIView` and SQLite. Use Python 3.10–3.14.
+Django REST Framework backend using `APIView`, with SQLite for local development and PostgreSQL support for AWS. Use Python 3.10–3.14.
 
 ## Run locally
 
 From the workspace root in PowerShell:
 
 ```powershell
-cd Backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe manage.py migrate
@@ -71,4 +70,29 @@ Invoke-RestMethod 'http://127.0.0.1:8000/api/lessons/?branch=B01&attendance=sche
 
 The [local frontend](../sms-driving-school/README.md) connects to Django on port 8000. The public enquiry form sends `name`, `phone`, `email`, `programme`, and `message`. Staff can review submissions on the portal's **Enquiries** tab.
 
-Local ports 4173 and 5173 are allowed by default. Configure `SMS_CORS_ORIGINS` as a comma-separated list for a different frontend origin. For deployment, set `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY`, and `DJANGO_ALLOWED_HOSTS`, and serve the API over HTTPS.
+Local ports 4173 and 5173 are allowed by default. Configure `SMS_CORS_ORIGINS` as a comma-separated list for a different frontend origin.
+
+## Deploy on AWS with RDS PostgreSQL
+
+Set these variables in the AWS runtime environment. For local testing, an ignored `.env` file in the repository root can supply the same variables. Runtime environment variables take precedence.
+
+| Variable | Value |
+| --- | --- |
+| `DJANGO_DEBUG` | `0` |
+| `DJANGO_SECRET_KEY` | A unique production secret |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated API hostnames, without schemes or ports |
+| `SMS_CORS_ORIGINS` | Comma-separated frontend origins, including `https://` |
+| `DJANGO_TRUST_PROXY_SSL_HEADER` | `1` if the app is reachable only through a trusted proxy that sets `X-Forwarded-Proto` |
+| `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | RDS endpoint, database name, and credentials |
+| `DB_PORT` | Defaults to `5432` |
+| `DB_SSLMODE`, `DB_SSLROOTCERT` | Production defaults to `require`. Set `verify-full` and the path to the RDS CA bundle to verify the server identity. |
+
+Serve the public API over HTTPS and redirect HTTP at the load balancer or reverse proxy. On Linux, install the dependencies, run migrations once as a release step, and start the WSGI server on the port your AWS service routes to. This example uses port 8000.
+
+```sh
+python -m pip install -r requirements.txt
+python manage.py migrate
+gunicorn config.wsgi:application --bind 0.0.0.0:8000
+```
+
+With the four PostgreSQL connection variables unset, Django uses the local SQLite database. Running migrations on RDS creates the schema. Transfer existing SQLite records separately if they need to be available on AWS.
