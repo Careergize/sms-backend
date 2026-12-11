@@ -13,10 +13,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py seed_demo
 .\.venv\Scripts\python.exe manage.py createsuperuser
-.\.venv\Scripts\python.exe manage.py runserver
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8011
 ```
 
-The server listens on `http://127.0.0.1:8000`. On a fresh database, the seed command adds five branches, 20 students, 31 instructors, 45 lessons, 30 monthly reports, branch snapshots, instructor attendance, public catalogue content, and three sample enquiries. The calendar includes the weeks before, during, and after 9 November 2026. The seed command can be run again without duplicating its records or overwriting edits. Use the staff account created by `createsuperuser`.
+The server listens on `http://127.0.0.1:8011`. On a fresh database, the seed command adds five branches, 20 students, 31 instructors, 45 lessons, 30 monthly reports, branch snapshots, instructor attendance, public catalogue content, and three sample enquiries. The calendar includes the weeks before, during, and after 9 November 2026. The seed command can be run again without duplicating its records or overwriting edits. Use the staff account created by `createsuperuser`.
 
 ## Endpoints
 
@@ -63,12 +63,12 @@ Use branch codes such as `B01` for branch filters and foreign keys. Use `period=
 For example, list the scheduled lessons for Branch 1 in the demo week:
 
 ```powershell
-$login = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/auth/login/ -ContentType application/json -Body (@{username='your-staff-username'; password=(Read-Host 'Staff password' -MaskInput)} | ConvertTo-Json)
-Invoke-RestMethod 'http://127.0.0.1:8000/api/lessons/?branch=B01&attendance=scheduled&date_from=2026-11-09&date_to=2026-11-15' -Headers @{Authorization="Token $($login.token)"}
+$login = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8011/api/auth/login/ -ContentType application/json -Body (@{username='your-staff-username'; password=(Read-Host 'Staff password' -MaskInput)} | ConvertTo-Json)
+Invoke-RestMethod 'http://127.0.0.1:8011/api/lessons/?branch=B01&attendance=scheduled&date_from=2026-11-09&date_to=2026-11-15' -Headers @{Authorization="Token $($login.token)"}
 ```
 
 ## Connect the public enquiry form
 
-The [local frontend](../sms-driving-school/README.md) connects to Django on port 8000. The public enquiry form sends `name`, `phone`, `email`, `programme`, and `message`. Staff can review submissions on the portal's **Enquiries** tab.
+The [local frontend](../sms-driving-school/README.md) connects to Django on port 8011. The public enquiry form sends `name`, `phone`, `email`, `programme`, and `message`. Staff can review submissions on the portal's **Enquiries** tab.
 
 Local ports 4173 and 5173 are allowed by default. Configure `SMS_CORS_ORIGINS` as a comma-separated list for a different frontend origin. For deployment, set `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY`, and `DJANGO_ALLOWED_HOSTS`, and serve the API over HTTPS.

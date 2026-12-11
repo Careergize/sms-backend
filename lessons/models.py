@@ -5,9 +5,12 @@ from students.models import Student
 
 
 class Lesson(models.Model):
+    DURATION_MINUTES = 60
+
     class Attendance(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         PRESENT = "present", "Present"
+        LATE = "late", "Late"
         ABSENT = "absent", "Absent"
 
     student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="lessons")

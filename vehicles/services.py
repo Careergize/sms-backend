@@ -39,6 +39,8 @@ def save_reservation(values, instance=None, reason="", new_student=None):
         start = get("starts_at")
         if instructor is None or start is None or start.minute or start.second or start.microsecond:
             raise ValidationError({"starts_at": "A new lesson requires an instructor and an hourly start time."})
+        if timezone.localdate(start) < timezone.localdate():
+            raise ValidationError({"starts_at": "Choose today or a future date for the lesson."})
         if Lesson.objects.filter(starts_at=start).filter(
             Q(student=new_student) | Q(instructor=instructor)
         ).exists():

@@ -1,8 +1,15 @@
-from django.urls import path
+from django.urls import path, re_path
 
-from .views import StudentCollectionAPIView, StudentDetailAPIView
+from .licences import LicenceDownloadAPIView, LicenceRecordAPIView, LicenceRegisterAPIView
+
+from .views import FeeProofDownloadAPIView, StudentCollectionAPIView, StudentDetailAPIView
 
 urlpatterns = [
+    path("fee-proofs/<int:identifier>/", FeeProofDownloadAPIView.as_view()),
     path("", StudentCollectionAPIView.as_view()),
+    path("licences/", LicenceRegisterAPIView.as_view()),
+    re_path(r"^licences/export\.(?P<extension>xlsx|pdf)$", LicenceRegisterAPIView.as_view()),
+    path("licences/<int:identifier>/", LicenceRecordAPIView.as_view()),
+    re_path(r"^licences/(?P<identifier>[0-9]+)/documents/(?P<kind>ll|dl|supporting|student)/$", LicenceDownloadAPIView.as_view()),
     path("<int:identifier>/", StudentDetailAPIView.as_view()),
 ]

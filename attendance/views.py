@@ -25,10 +25,12 @@ def lesson_marks(person_ids, start, end):
     lessons = Lesson.objects.filter(
         student_id__in=person_ids,
         starts_at__date__range=(start, end),
-        attendance__in=Attendance.Status.values,
+        attendance__in=[*Attendance.Status.values, Lesson.Attendance.LATE],
     ).values_list("student_id", "starts_at", "attendance")
     marks = {}
     for person_id, starts_at, status in lessons:
+        if status == Lesson.Attendance.LATE:
+            status = Attendance.Status.PRESENT
         key = (person_id, timezone.localdate(starts_at))
         if status == Attendance.Status.PRESENT or key not in marks:
             marks[key] = status

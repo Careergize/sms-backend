@@ -17,6 +17,7 @@ class StudentSerializer(serializers.ModelSerializer):
         fields = (
             "id", "code", "name", "branch", "course", "status",
             "payment", "enrolled_on", "phone", "guardian_name", "guardian_phone",
+            "parivahan_application_number",
             "instructor", "total_fee", "amount_paid",
         )
 
@@ -33,6 +34,7 @@ class StudentSerializer(serializers.ModelSerializer):
 
 
 class StudentDetailSerializer(StudentSerializer):
+    payment_proofs = serializers.SerializerMethodField()
     pending_amount = serializers.SerializerMethodField()
     instructor_name = serializers.CharField(source="instructor.name", read_only=True, default=None)
     branch_name = serializers.CharField(source="branch.name", read_only=True)
@@ -40,7 +42,10 @@ class StudentDetailSerializer(StudentSerializer):
     lessons = serializers.SerializerMethodField()
 
     class Meta(StudentSerializer.Meta):
-        fields = StudentSerializer.Meta.fields + ("pending_amount", "instructor_name", "branch_name", "branch_area", "lessons")
+        fields = StudentSerializer.Meta.fields + ("pending_amount", "instructor_name", "branch_name", "branch_area", "lessons", "payment_proofs")
+
+    def get_payment_proofs(self, student):
+        return list(student.fee_proofs.values("id", "amount", "reference", "created_at"))
 
     def get_pending_amount(self, student):
         if student.total_fee is not None and student.amount_paid is not None:

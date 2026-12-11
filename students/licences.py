@@ -1,0 +1,266 @@
+from io import BytesIO
+from xml.etree.ElementTree import Element, SubElement, tostring
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from django.db import transaction
+from django.db.models import Prefetch
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils.html import escape
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
+from rest_framework import serializers
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import LicenceDocument, LicenceRecord, Student
+
+
+STATUS_LABELS = {
+    "ll-application-pending": "LL application pending",
+    "ll-test-pending": "LL test pending",
+    "ll-completed": "LL completed",
+    "practice-in-progress": "Driving practice in progress",
+    "dl-test-pending": "DL test pending",
+    "dl-test-scheduled": "Driving test scheduled",
+    "dl-test-failed": "Driving test failed",
+    "dl-issued": "DL issued",
+    "documents-pending": "Documents pending",
+}
+
+
+class LicenceRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LicenceRecord
+        exclude = ("id", "student")
+        read_only_fields = ("updated_at",)
+
+    def validate(self, attrs):
+        issue = attrs.get("ll_issue_date", getattr(self.instance, "ll_issue_date", None))
+        expiry = attrs.get("ll_expiry_date", getattr(self.instance, "ll_expiry_date", None))
+        if issue and expiry and expiry < issue:
+            raise serializers.ValidationError({"ll_expiry_date": "Expiry must be on or after the issue date."})
+        return attrs
+
+
+class LicenceFilters(serializers.Serializer):
+    q = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    branch = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    course = serializers.ChoiceField(choices=Student.Course.values, required=False, allow_blank=True)
+    office = serializers.CharField(max_length=180, required=False, allow_blank=True)
+    coordinator = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    status = serializers.ChoiceField(choices=list(STATUS_LABELS), required=False, allow_blank=True)
+    ll_result = serializers.ChoiceField(choices=LicenceRecord.Result.values, required=False, allow_blank=True)
+    dl_result = serializers.ChoiceField(choices=LicenceRecord.Result.values, required=False, allow_blank=True)
+    application_from = serializers.DateField(required=False)
+    application_to = serializers.DateField(required=False)
+    test_from = serializers.DateField(required=False)
+    test_to = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        for group in ("application", "test"):
+            start, end = attrs.get(f"{group}_from"), attrs.get(f"{group}_to")
+            if start and end and start > end:
+                raise serializers.ValidationError({f"{group}_to": "Choose an end date on or after the start date."})
+        return attrs
+
+
+def licence_data(student):
+    record = getattr(student, "licence_record", None) or LicenceRecord(student=student)
+    documents = {document.kind: document.name for document in record.documents.all()} if record.pk else {}
+    data = dict(LicenceRecordSerializer(record).data)
+    data["admission_date"] = data["admission_date"] or student.enrolled_on.isoformat()
+    statuses = []
+    if not record.ll_application:
+        statuses.append("ll-application-pending")
+    elif record.ll_result == LicenceRecord.Result.PENDING:
+        statuses.append("ll-test-pending")
+    if record.ll_number:
+        statuses.append("ll-completed")
+    if record.practice_status == LicenceRecord.Practice.IN_PROGRESS:
+        statuses.append("practice-in-progress")
+    if record.dl_number:
+        statuses.append("dl-issued")
+    elif record.dl_result == LicenceRecord.Result.FAILED:
+        statuses.append("dl-test-failed")
+    elif record.dl_test_date and record.dl_result == LicenceRecord.Result.PENDING:
+        statuses.append("dl-test-scheduled")
+    elif not record.dl_test_date and (record.dl_application or record.practice_status == LicenceRecord.Practice.COMPLETED):
+        statuses.append("dl-test-pending")
+    if "ll" not in documents or "dl" not in documents:
+        statuses.append("documents-pending")
+    return {"record": data, "documents": documents, "statuses": statuses}
+
+
+def licence_students():
+    return Student.objects.select_related("branch", "instructor__branch", "licence_record").prefetch_related(
+        Prefetch("licence_record__documents", queryset=LicenceDocument.objects.defer("data")),
+    )
+
+
+def student_row(student):
+    return {
+        "id": student.pk, "name": student.name, "code": student.code, "phone": student.phone,
+        "branch": student.branch.name, "branch_code": student.branch_id, "course": student.course,
+        "course_label": student.get_course_display(), "enrolled_on": student.enrolled_on,
+        "instructor": student.instructor.name if student.instructor else None, **licence_data(student),
+    }
+
+
+def date_in_range(values, start, end):
+    if not (start or end):
+        return True
+    start = start.isoformat() if start else ""
+    end = end.isoformat() if end else "9999-12-31"
+    return any(value and start <= value <= end for value in values)
+
+
+def matches(row, filters):
+    record = row["record"]
+    search = filters.get("q", "").casefold()
+    if search and not any(search in row[key].casefold() for key in ("name", "code", "phone")):
+        return False
+    for field in ("office", "coordinator"):
+        if filters.get(field, "").casefold() not in record[field].casefold():
+            return False
+    if filters.get("status") and filters["status"] not in row["statuses"]:
+        return False
+    for field in ("ll_result", "dl_result"):
+        if filters.get(field) and filters[field] != record[field]:
+            return False
+    return date_in_range(
+        [record["ll_application_date"], record["dl_application_date"]],
+        filters.get("application_from"), filters.get("application_to"),
+    ) and date_in_range([record["dl_test_date"]], filters.get("test_from"), filters.get("test_to"))
+
+
+class LicenceRegisterAPIView(APIView):
+    def get(self, request, extension=None):
+        allowed = set(LicenceFilters().fields)
+        form = LicenceFilters(data={key: value for key, value in request.query_params.items() if key in allowed and value})
+        form.is_valid(raise_exception=True)
+        filters = form.validated_data
+        rows = [student_row(student) for student in licence_students()]
+        summary = {"total": len(rows), **{key: 0 for key in STATUS_LABELS}}
+        for row in rows:
+            for key in row["statuses"]:
+                summary[key] += 1
+        selected = [
+            row for row in rows
+            if (not filters.get("branch") or row["branch_code"] == filters["branch"])
+            and (not filters.get("course") or row["course"] == filters["course"]) and matches(row, filters)
+        ]
+        if extension:
+            return export_register(selected, extension)
+        return Response({"summary": summary, "rows": selected, "statuses": STATUS_LABELS},
+                        headers={"Cache-Control": "no-store"})
+
+
+class LicenceRecordAPIView(APIView):
+    def get(self, request, identifier):
+        return Response(student_row(get_object_or_404(licence_students(), pk=identifier)),
+                        headers={"Cache-Control": "no-store"})
+
+    @transaction.atomic
+    def patch(self, request, identifier):
+        student = get_object_or_404(Student, pk=identifier)
+        record, _ = LicenceRecord.objects.get_or_create(student=student)
+        serializer = LicenceRecordSerializer(record, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        files = {}
+        for kind in (LicenceDocument.Kind.LL, LicenceDocument.Kind.DL, LicenceDocument.Kind.SUPPORTING):
+            document = request.FILES.get(kind + "_document")
+            if document is not None:
+                files[kind] = validate_document(document)
+        serializer.save()
+        for kind, document in files.items():
+            LicenceDocument.objects.update_or_create(record=record, kind=kind, defaults=document)
+        return Response(status=204)
+
+
+def validate_document(document):
+    if document.size > 5 * 1024 * 1024:
+        raise serializers.ValidationError({"document": "Each document must be 5 MB or smaller."})
+    data = document.read()
+    for signature, content_type in ((b"%PDF-", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg")):
+        if data.startswith(signature):
+            return {"name": document.name, "content_type": content_type, "data": data}
+    raise serializers.ValidationError({"document": "Upload a PDF, PNG, or JPEG document."})
+
+
+def document_response(student_id, kind):
+    document = get_object_or_404(LicenceDocument, record__student_id=student_id, kind=kind)
+    return attachment(BytesIO(document.data), document.name, document.content_type)
+
+
+class LicenceDownloadAPIView(APIView):
+    def get(self, request, identifier, kind):
+        return document_response(identifier, kind)
+
+
+def attachment(buffer, filename, content_type):
+    buffer.seek(0)
+    response = FileResponse(buffer, filename=filename, as_attachment=True, content_type=content_type)
+    response["Cache-Control"] = "no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def export_register(rows, extension):
+    headings = ["Student", "ID", "Mobile", "Branch", "Course", "Admission date", "RTO office", "Coordinator",
+                "LL application", "LL application date", "LL test date", "LL result", "LL number", "LL expiry",
+                "DL application", "DL application date", "DL test date", "DL result", "DL number", "Status", "Updated"]
+    data = [headings]
+    for row in rows:
+        record = row["record"]
+        data.append([row["name"], row["code"], row["phone"], row["branch"], row["course_label"], row["enrolled_on"],
+                     *[record[key] for key in ("office", "coordinator", "ll_application", "ll_application_date",
+                                               "ll_test_date", "ll_result", "ll_number", "ll_expiry_date",
+                                               "dl_application", "dl_application_date", "dl_test_date", "dl_result", "dl_number")],
+                     ", ".join(STATUS_LABELS[key] for key in row["statuses"]), record["updated_at"]])
+    buffer = BytesIO()
+    if extension == "xlsx":
+        write_workbook(buffer, data)
+        return attachment(buffer, "licence-register.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    styles = getSampleStyleSheet()
+    body = styles["BodyText"]
+    body.fontSize, body.leading = 8, 10
+    columns = (0, 1, 3, 6, 12, 16, 18, 19)
+    table = Table([[Paragraph(escape(str(row[index] or "")), body) for index in columns] for row in data],
+                  colWidths=[113, 75, 95, 90, 106, 70, 100, 120], repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dce7f5")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f6fa")]),
+    ]))
+    SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=24, rightMargin=24).build([
+        Paragraph("Licence &amp; RTO register", styles["Title"]), table,
+    ])
+    return attachment(buffer, "licence-register.pdf", "application/pdf")
+
+
+def write_workbook(buffer, rows):
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006/relationships"
+    worksheet = Element("worksheet", xmlns=main)
+    grid = SubElement(worksheet, "sheetData")
+    for row in rows:
+        line = SubElement(grid, "row")
+        for value in row:
+            cell = SubElement(line, "c", t="inlineStr")
+            SubElement(SubElement(cell, "is"), "t").text = "".join(
+                character for character in str(value or "") if ord(character) >= 32 or character in "\t\n\r"
+            )
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+          <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+          <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+          <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+        </Types>""")
+        archive.writestr("_rels/.rels", f'<Relationships xmlns="{package}"><Relationship Id="rId1" Type="{relationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        archive.writestr("xl/workbook.xml", f'<workbook xmlns="{main}" xmlns:r="{relationships}"><sheets><sheet name="Licence register" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        archive.writestr("xl/_rels/workbook.xml.rels", f'<Relationships xmlns="{package}"><Relationship Id="rId1" Type="{relationships}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+        archive.writestr("xl/worksheets/sheet1.xml", tostring(worksheet, encoding="utf-8"))

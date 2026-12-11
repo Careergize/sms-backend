@@ -6,6 +6,20 @@ from common.views import CollectionAPIView, DetailAPIView
 
 from .models import Student
 from .serializers import StudentDetailSerializer, StudentFilters, StudentSerializer
+from rest_framework.views import APIView
+from django.shortcuts import get_object_or_404
+from io import BytesIO
+from .models import FeePaymentProof
+from .licences import attachment
+
+
+class FeeProofDownloadAPIView(APIView):
+    def get(self, request, identifier):
+        proof = get_object_or_404(FeePaymentProof, pk=identifier)
+        response = attachment(BytesIO(proof.data), proof.name, proof.content_type)
+        response["Cache-Control"] = "no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 class StudentCollectionAPIView(CollectionAPIView):

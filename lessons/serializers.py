@@ -1,5 +1,6 @@
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 from rest_framework import serializers
 
 from common.serializers import BranchFilterSerializer
@@ -15,12 +16,21 @@ class LessonSerializer(serializers.ModelSerializer):
     vehicle_registration = serializers.CharField(source="vehicle_reservation.vehicle.registration", read_only=True, default=None)
 
     def get_duration_minutes(self, lesson):
-        return 60
+        return Lesson.DURATION_MINUTES
 
     def validate_starts_at(self, value):
         if value.minute or value.second or value.microsecond:
             raise serializers.ValidationError("Lessons must start on the hour in Asia/Kolkata.")
+        if (self.instance is None or value != self.instance.starts_at) and timezone.localdate(value) < timezone.localdate():
+            raise serializers.ValidationError("Choose today or a future date for the lesson.")
         return value
+
+    def validate(self, attrs):
+        attendance = attrs.get("attendance")
+        starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
+        if attendance and attendance != Lesson.Attendance.SCHEDULED and starts_at and starts_at > timezone.now():
+            raise serializers.ValidationError({"attendance": "Attendance can be marked once the lesson has started."})
+        return attrs
 
     @transaction.atomic
     def update(self, instance, validated_data):
