@@ -18,7 +18,9 @@ def lock_vehicle(pk):
 
 
 @transaction.atomic
-def save_reservation(values, instance=None, reason="", new_student=None):
+def save_reservation(values, instance=None, reason="", new_student=None, lesson_details=None):
+    if lesson_details and new_student is None:
+        raise ValidationError("Edit route and learner count on the lesson.")
     requested_vehicle = values.get("vehicle") or instance.vehicle
     vehicle = lock_vehicle(requested_vehicle.pk)
     if instance:
@@ -45,7 +47,7 @@ def save_reservation(values, instance=None, reason="", new_student=None):
             Q(student=new_student) | Q(instructor=instructor)
         ).exists():
             raise ValidationError({"starts_at": "The student or instructor already has a lesson at this time."})
-        lesson = Lesson.objects.create(student=new_student, instructor=instructor, starts_at=start)
+        lesson = Lesson.objects.create(student=new_student, instructor=instructor, starts_at=start, **(lesson_details or {}))
     if (purpose == Reservation.Purpose.LESSON) != (lesson is not None):
         raise ValidationError({"lesson": "Select a lesson only when the purpose is Driving lesson."})
     if lesson is not None:

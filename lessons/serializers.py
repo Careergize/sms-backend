@@ -9,6 +9,7 @@ from .models import Lesson
 
 
 class LessonSerializer(serializers.ModelSerializer):
+    learner_count = serializers.IntegerField(min_value=1, max_value=32767, required=False)
     student_name = serializers.CharField(source="student.name", read_only=True)
     instructor_name = serializers.CharField(source="instructor.name", read_only=True)
     branch = serializers.CharField(source="student.branch_id", read_only=True)
@@ -36,17 +37,21 @@ class LessonSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         Lesson.objects.filter(pk=instance.pk).update(starts_at=F("starts_at"))
         instance = Lesson.objects.get(pk=instance.pk)
-        if any(getattr(instance, field) != validated_data[field] for field in (
+        changed = any(getattr(instance, field) != validated_data[field] for field in (
             "student", "instructor", "starts_at",
-        ) if field in validated_data) and hasattr(instance, "vehicle_reservation"):
-            raise serializers.ValidationError("Remove the vehicle reservation before changing the lesson time, student, or instructor.")
-        return super().update(instance, validated_data)
+        ) if field in validated_data)
+        reservation = getattr(instance, "vehicle_reservation", None)
+        result = super().update(instance, validated_data)
+        if changed and reservation:
+            from vehicles.services import save_reservation
+            save_reservation({"lesson": result}, instance=reservation)
+        return result
 
     class Meta:
         model = Lesson
         fields = (
             "id", "student", "student_name", "instructor", "instructor_name", "branch",
-            "starts_at", "duration_minutes", "attendance", "vehicle_registration",
+            "starts_at", "duration_minutes", "attendance", "vehicle_registration", "route", "learner_count",
         )
 
 

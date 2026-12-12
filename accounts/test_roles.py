@@ -72,3 +72,45 @@ class StaffRoleTests(TestCase):
     def test_unassigned_staff_are_denied(self):
         self.login_role("unassigned")
         self.assertEqual(self.client.get("/api/students/").status_code, 403)
+
+    def test_instructor_updates_route_count_and_reserved_schedule_atomically(self):
+        from vehicles.models import Vehicle, Reservation
+        self.login_role("instructor")
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        lesson = Lesson.objects.create(student=self.student, instructor=Instructor.objects.first(), starts_at=start)
+        vehicle = Vehicle.objects.create(registration="ROUTE-1", name="Training car", branch=self.student.branch, kind="manual")
+        reservation = Reservation.objects.create(vehicle=vehicle, lesson=lesson, instructor=lesson.instructor,
+            purpose="lesson", starts_at=start, ends_at=start + timedelta(hours=1))
+        path = f"/api/lessons/{lesson.pk}/"
+        moved = start + timedelta(hours=2)
+        response = self.client.patch(path, {"route": "School to town", "learner_count": 4,
+            "starts_at": moved.isoformat()}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        lesson.refresh_from_db()
+        reservation.refresh_from_db()
+        self.assertEqual((lesson.route, lesson.learner_count), ("School to town", 4))
+        self.assertEqual(reservation.starts_at, moved)
+        self.assertEqual(reservation.ends_at, moved + timedelta(hours=1))
+        blocked = moved + timedelta(hours=2)
+        Reservation.objects.create(vehicle=vehicle, purpose="block", starts_at=blocked, ends_at=blocked + timedelta(hours=1))
+        response = self.client.patch(path, {"starts_at": blocked.isoformat(), "learner_count": 2}, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        lesson.refresh_from_db()
+        reservation.refresh_from_db()
+        self.assertEqual(lesson.starts_at, moved)
+        self.assertEqual(lesson.learner_count, 4)
+        self.assertEqual(reservation.starts_at, moved)
+        self.assertEqual(self.client.patch(path, {"learner_count": 0}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(path, {"instructor": lesson.instructor_id}, format="json").status_code, 403)
+
+    def test_scheduling_with_vehicle_saves_route_and_count(self):
+        from vehicles.models import Vehicle
+        self.login_role("reception")
+        vehicle = Vehicle.objects.create(registration="ROUTE-2", name="Training car", branch=self.student.branch, kind="manual")
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        response = self.client.post("/api/vehicles/reservations/", {"vehicle": vehicle.pk,
+            "new_student": self.student.pk, "instructor": Instructor.objects.first().pk,
+            "starts_at": start.isoformat(), "purpose": "lesson", "route": "Town loop", "learner_count": 4}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        lesson = Lesson.objects.get(pk=response.data["lesson"])
+        self.assertEqual((lesson.route, lesson.learner_count), ("Town loop", 4))

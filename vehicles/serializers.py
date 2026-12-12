@@ -99,6 +99,8 @@ class ReservationSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source="lesson.student.name", read_only=True, default=None)
     moves = VehicleMoveSerializer(many=True, read_only=True)
     reassignment_reason = serializers.CharField(required=False, allow_blank=True, max_length=300, write_only=True)
+    route = serializers.CharField(max_length=240, required=False, allow_blank=True, write_only=True)
+    learner_count = serializers.IntegerField(min_value=1, max_value=32767, required=False, write_only=True)
     new_student = serializers.PrimaryKeyRelatedField(
         queryset=Student.objects.all(), required=False, allow_null=True, write_only=True,
     )
@@ -107,7 +109,7 @@ class ReservationSerializer(serializers.ModelSerializer):
         model = Reservation
         fields = (
             "id", "vehicle", "registration", "lesson", "new_student", "student_name", "instructor", "instructor_name",
-            "purpose", "starts_at", "ends_at", "used_at", "notes", "moves", "reassignment_reason",
+            "purpose", "starts_at", "ends_at", "used_at", "notes", "moves", "reassignment_reason", "route", "learner_count",
         )
 
     def create(self, validated_data):
@@ -119,6 +121,7 @@ class ReservationSerializer(serializers.ModelSerializer):
     def save_booking(self, data, instance=None):
         return save_reservation(
             data, instance, reason=data.pop("reassignment_reason", ""), new_student=data.pop("new_student", None),
+            lesson_details={key: data.pop(key) for key in ("route", "learner_count") if key in data},
         )
 
 
