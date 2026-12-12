@@ -5,7 +5,7 @@ from .serializers import LessonFilters, LessonSerializer
 
 
 class LessonCollectionAPIView(CollectionAPIView):
-    queryset = Lesson.objects.select_related("student", "instructor", "vehicle_reservation__vehicle")
+    queryset = Lesson.objects.select_related("student", "instructor", "vehicle_reservation__vehicle").prefetch_related("students")
     serializer_class = LessonSerializer
     filter_serializer_class = LessonFilters
     filters = {

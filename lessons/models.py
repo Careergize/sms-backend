@@ -14,6 +14,7 @@ class Lesson(models.Model):
         ABSENT = "absent", "Absent"
 
     student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="lessons")
+    students = models.ManyToManyField(Student, related_name="group_lessons", blank=True)
     instructor = models.ForeignKey(Instructor, on_delete=models.PROTECT, related_name="lessons")
     route = models.CharField(max_length=240, blank=True)
     learner_count = models.PositiveSmallIntegerField(default=1)

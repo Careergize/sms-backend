@@ -1,3 +1,4 @@
+from django.db.models import Q
 from decimal import Decimal
 
 from rest_framework import serializers
@@ -66,7 +67,8 @@ class StudentDetailSerializer(StudentSerializer):
         return None
 
     def get_lessons(self, student):
-        lessons = student.lessons.select_related("instructor", "student", "vehicle_reservation__vehicle")
+        from lessons.models import Lesson
+        lessons = Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor", "student", "vehicle_reservation__vehicle").prefetch_related("students")
         return LessonSerializer(lessons, many=True).data
 
 

@@ -1,3 +1,4 @@
+from django.db.models import Q
 from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -105,7 +106,7 @@ class StudentPortalAPIView(APIView):
             licence["record"].pop(private_field)
         licence["documents"].pop("supporting", None)
         now = timezone.now()
-        records = list(student.lessons.select_related("instructor__branch", "vehicle_reservation__vehicle"))
+        records = list(Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor__branch", "vehicle_reservation__vehicle"))
         duration = timedelta(minutes=Lesson.DURATION_MINUTES)
         lessons = [
             lesson for lesson in records
@@ -142,6 +143,8 @@ class StudentPortalAPIView(APIView):
                 "branch": student.branch.name,
                 "instructor": lesson.instructor.name,
                 "vehicle": reservation.vehicle.registration if reservation else None,
+                "route": lesson.route,
+                "learner_count": lesson.learner_count,
                 "attendance": lesson.attendance,
             }
 

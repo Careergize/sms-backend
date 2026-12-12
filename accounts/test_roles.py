@@ -114,3 +114,54 @@ class StaffRoleTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         lesson = Lesson.objects.get(pk=response.data["lesson"])
         self.assertEqual((lesson.route, lesson.learner_count), ("Town loop", 4))
+
+    def test_instructor_schedules_named_group_and_checks_all_students(self):
+        from attendance.views import lesson_marks
+        self.login_role("instructor")
+        second = Student.objects.create(code="second", name="Second learner", branch=self.student.branch,
+            course="manual", enrolled_on=date.today())
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        payload = {"students": [self.student.pk, second.pk], "branch_id": self.student.branch_id,
+            "instructor": Instructor.objects.first().pk, "starts_at": start.isoformat(), "route": "Town loop"}
+        response = self.client.post("/api/lessons/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        lesson = Lesson.objects.get(pk=response.data["id"])
+        self.assertEqual(set(lesson.students.values_list("pk", flat=True)), {self.student.pk, second.pk})
+        self.assertEqual(response.data["learner_count"], 2)
+        self.assertEqual(set(response.data["student_names"]), {self.student.name, second.name})
+        self.assertEqual(self.client.get("/api/lessons/").data[0]["students"], response.data["students"])
+        self.assertEqual(self.client.post("/api/lessons/", payload, format="json").status_code, 400)
+        # A secondary participant also blocks scheduling with another instructor.
+        teacher = Instructor.objects.first()
+        teacher.pk = None
+        teacher.code = "second-teacher"
+        teacher.licence_number = "SECOND"
+        teacher.save()
+        payload.update(students=[second.pk], instructor=teacher.pk)
+        blocked = self.client.post("/api/lessons/", payload, format="json")
+        self.assertEqual(blocked.status_code, 400, blocked.data)
+        self.assertIn("students", blocked.data)
+        lesson.attendance = "present"
+        lesson.save()
+        marks = lesson_marks([self.student.pk, second.pk], timezone.localdate(start), timezone.localdate(start))
+        self.assertEqual(len(marks), 2)
+
+    def test_group_branch_and_vehicle_failures_do_not_create_lesson(self):
+        from vehicles.models import Vehicle
+        self.login_role("instructor")
+        branch = Branch.objects.create(code="other", name="Other branch")
+        outsider = Student.objects.create(code="outsider", name="Other student", branch=branch,
+            course="manual", enrolled_on=date.today())
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        payload = {"students": [self.student.pk, outsider.pk], "branch_id": self.student.branch_id,
+            "instructor": Instructor.objects.first().pk, "starts_at": start.isoformat()}
+        response = self.client.post("/api/lessons/", payload, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Lesson.objects.exists())
+        vehicle = Vehicle.objects.create(registration="OTHER", name="Other car", branch=branch, kind="manual")
+        payload.update(students=[self.student.pk], vehicle=vehicle.pk)
+        response = self.client.post("/api/lessons/", payload, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Lesson.objects.exists())
+        payload.update(students=[], vehicle=None)
+        self.assertEqual(self.client.post("/api/lessons/", payload, format="json").status_code, 400)

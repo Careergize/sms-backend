@@ -44,10 +44,11 @@ def save_reservation(values, instance=None, reason="", new_student=None, lesson_
         if timezone.localdate(start) < timezone.localdate():
             raise ValidationError({"starts_at": "Choose today or a future date for the lesson."})
         if Lesson.objects.filter(starts_at=start).filter(
-            Q(student=new_student) | Q(instructor=instructor)
+            Q(student=new_student) | Q(students=new_student) | Q(instructor=instructor)
         ).exists():
             raise ValidationError({"starts_at": "The student or instructor already has a lesson at this time."})
         lesson = Lesson.objects.create(student=new_student, instructor=instructor, starts_at=start, **(lesson_details or {}))
+        lesson.students.add(new_student)
     if (purpose == Reservation.Purpose.LESSON) != (lesson is not None):
         raise ValidationError({"lesson": "Select a lesson only when the purpose is Driving lesson."})
     if lesson is not None:
@@ -56,9 +57,13 @@ def save_reservation(values, instance=None, reason="", new_student=None, lesson_
         lesson = Lesson.objects.select_related("student").get(pk=lesson.pk)
         if lesson.student.branch_id != vehicle.branch_id:
             raise ValidationError({"vehicle": "Select a vehicle from the student's branch."})
-        course = lesson.student.course
-        if (course in Vehicle.Kind.values and vehicle.kind != course) or (course == "refresher" and vehicle.kind == Vehicle.Kind.TWO_WHEELER):
-            raise ValidationError({"vehicle": "Select a vehicle that matches the student's course."})
+        participants = list(lesson.students.all()) or [lesson.student]
+        for person in participants:
+            if person.branch_id != vehicle.branch_id:
+                raise ValidationError({"vehicle": "All students must belong to the vehicle branch."})
+            course = person.course
+            if (course in Vehicle.Kind.values and vehicle.kind != course) or (course == "refresher" and vehicle.kind == Vehicle.Kind.TWO_WHEELER):
+                raise ValidationError({"vehicle": "Select a vehicle that matches every selected student's course."})
         values.update(
             lesson=lesson, starts_at=lesson.starts_at,
             ends_at=lesson.starts_at + timedelta(hours=1), instructor=lesson.instructor,

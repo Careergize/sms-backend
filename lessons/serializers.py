@@ -1,16 +1,31 @@
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework import serializers
 
 from common.serializers import BranchFilterSerializer
 
 from .models import Lesson
+from students.models import Student
+from instructors.models import Instructor
+from vehicles.models import Vehicle
 
 
 class LessonSerializer(serializers.ModelSerializer):
     learner_count = serializers.IntegerField(min_value=1, max_value=32767, required=False)
-    student_name = serializers.CharField(source="student.name", read_only=True)
+    student = serializers.PrimaryKeyRelatedField(queryset=Student.objects.all(), required=False)
+    students = serializers.PrimaryKeyRelatedField(queryset=Student.objects.all(), many=True, required=False, allow_empty=False)
+    student_name = serializers.SerializerMethodField()
+    student_names = serializers.SerializerMethodField()
+    branch_id = serializers.CharField(write_only=True, required=False)
+    vehicle = serializers.PrimaryKeyRelatedField(queryset=Vehicle.objects.all(), write_only=True, required=False, allow_null=True)
+
+    def get_student_names(self, lesson):
+        people = list(lesson.students.all())
+        return [person.name for person in people] if people else [lesson.student.name]
+
+    def get_student_name(self, lesson):
+        return ", ".join(self.get_student_names(lesson))
     instructor_name = serializers.CharField(source="instructor.name", read_only=True)
     branch = serializers.CharField(source="student.branch_id", read_only=True)
     duration_minutes = serializers.SerializerMethodField()
@@ -27,21 +42,78 @@ class LessonSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        participants = attrs.get("students")
+        primary = attrs.get("student", getattr(self.instance, "student", None))
+        if participants is not None:
+            if len({person.pk for person in participants}) != len(participants):
+                raise serializers.ValidationError({"students": "Select each student only once."})
+            attrs["student"] = participants[0]
+            primary = participants[0]
+            attrs["learner_count"] = len(participants)
+        elif "student" in attrs or self.instance is None:
+            if primary is None:
+                raise serializers.ValidationError({"students": "Select at least one student."})
+            participants = [primary]
+            attrs["students"] = participants
+        else:
+            participants = list(self.instance.students.all()) or [primary]
+        instructor = attrs.get("instructor", getattr(self.instance, "instructor", None))
+        branch_id = attrs.pop("branch_id", primary.branch_id)
+        if str(primary.branch_id) != str(branch_id) or any(str(p.branch_id) != str(branch_id) for p in participants):
+            raise serializers.ValidationError({"students": "Choose students from the selected branch."})
+        if instructor and str(instructor.branch_id) != str(branch_id):
+            raise serializers.ValidationError({"instructor": "Choose an instructor from the selected branch."})
+        if (self.instance is None or "students" in attrs) and any(p.status == Student.Status.COMPLETED for p in participants):
+            raise serializers.ValidationError({"students": "Completed students cannot be added to a lesson."})
+        if instructor and (self.instance is None or "instructor" in attrs) and instructor.status != Instructor.Status.ACTIVE:
+            raise serializers.ValidationError({"instructor": "Choose an active instructor."})
+        if attrs.get("learner_count", getattr(self.instance, "learner_count", 1)) < len(participants):
+            raise serializers.ValidationError({"learner_count": "The count cannot be smaller than the selected student list."})
         attendance = attrs.get("attendance")
         starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
         if attendance and attendance != Lesson.Attendance.SCHEDULED and starts_at and starts_at > timezone.now():
             raise serializers.ValidationError({"attendance": "Attendance can be marked once the lesson has started."})
         return attrs
 
+    def check_availability(self, participants, instructor, starts_at, instance=None):
+        # Serialize scheduling against each named student and instructor.
+        list(Student.objects.select_for_update().filter(pk__in=[p.pk for p in participants]).order_by("pk"))
+        Instructor.objects.select_for_update().get(pk=instructor.pk)
+        conflicts = Lesson.objects.filter(starts_at=starts_at).exclude(pk=getattr(instance, "pk", None))
+        if conflicts.filter(instructor=instructor).exists():
+            raise serializers.ValidationError({"instructor": "This instructor already has a lesson at this time."})
+        ids = [p.pk for p in participants]
+        if conflicts.filter(Q(student_id__in=ids) | Q(students__pk__in=ids)).exists():
+            raise serializers.ValidationError({"students": "A selected student already has a lesson at this time."})
+
+    @transaction.atomic
+    def create(self, validated_data):
+        participants = validated_data.pop("students")
+        vehicle = validated_data.pop("vehicle", None)
+        self.check_availability(participants, validated_data["instructor"], validated_data["starts_at"])
+        instance = Lesson.objects.create(**validated_data)
+        instance.students.set(participants)
+        if vehicle:
+            from vehicles.services import save_reservation
+            save_reservation({"vehicle": vehicle, "lesson": instance, "purpose": "lesson"})
+        return instance
+
     @transaction.atomic
     def update(self, instance, validated_data):
+        if "vehicle" in validated_data:
+            raise serializers.ValidationError({"vehicle": "Use vehicle reservations to assign or change the car."})
         Lesson.objects.filter(pk=instance.pk).update(starts_at=F("starts_at"))
         instance = Lesson.objects.get(pk=instance.pk)
+        participants = validated_data.pop("students", None)
+        people = participants if participants is not None else (list(instance.students.all()) or [instance.student])
+        self.check_availability(people, validated_data.get("instructor", instance.instructor), validated_data.get("starts_at", instance.starts_at), instance)
         changed = any(getattr(instance, field) != validated_data[field] for field in (
             "student", "instructor", "starts_at",
-        ) if field in validated_data)
+        ) if field in validated_data) or participants is not None
         reservation = getattr(instance, "vehicle_reservation", None)
         result = super().update(instance, validated_data)
+        if participants is not None:
+            result.students.set(participants)
         if changed and reservation:
             from vehicles.services import save_reservation
             save_reservation({"lesson": result}, instance=reservation)
@@ -49,8 +121,9 @@ class LessonSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Lesson
+        validators = []  # Scheduling checks cover both primary and group students.
         fields = (
-            "id", "student", "student_name", "instructor", "instructor_name", "branch",
+            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "instructor", "instructor_name", "branch",
             "starts_at", "duration_minutes", "attendance", "vehicle_registration", "route", "learner_count",
         )
 

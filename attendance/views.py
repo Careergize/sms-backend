@@ -1,6 +1,7 @@
 from calendar import monthrange
 from datetime import timedelta
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -23,17 +24,19 @@ PEOPLE = {
 
 def lesson_marks(person_ids, start, end):
     lessons = Lesson.objects.filter(
-        student_id__in=person_ids,
+        Q(student_id__in=person_ids) | Q(students__pk__in=person_ids),
         starts_at__date__range=(start, end),
         attendance__in=[*Attendance.Status.values, Lesson.Attendance.LATE],
-    ).values_list("student_id", "starts_at", "attendance")
+    ).distinct().prefetch_related("students")
     marks = {}
-    for person_id, starts_at, status in lessons:
-        if status == Lesson.Attendance.LATE:
-            status = Attendance.Status.PRESENT
-        key = (person_id, timezone.localdate(starts_at))
-        if status == Attendance.Status.PRESENT or key not in marks:
-            marks[key] = status
+    requested = set(person_ids)
+    for lesson in lessons:
+        status = Attendance.Status.PRESENT if lesson.attendance == Lesson.Attendance.LATE else lesson.attendance
+        ids = {person.pk for person in lesson.students.all()} | {lesson.student_id}
+        for person_id in ids & requested:
+            key = (person_id, timezone.localdate(lesson.starts_at))
+            if status == Attendance.Status.PRESENT or key not in marks:
+                marks[key] = status
     return marks
 
 

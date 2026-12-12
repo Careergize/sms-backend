@@ -39,7 +39,9 @@ class StaffRolePermission(BasePermission):
             return path.startswith(("/api/lessons/", "/api/attendance/", "/api/vehicles/")) or path in (
                 "/api/students/", "/api/instructors/", "/api/branches/",
             )
+        if path == "/api/lessons/" and request.method == "POST":
+            return bool(request.data) and set(request.data) <= {"students", "student", "instructor", "branch_id", "vehicle", "route", "learner_count", "starts_at"}
         if path == "/api/attendance/" and request.method == "POST":
             return True
         return (path.startswith("/api/lessons/") and path != "/api/lessons/" and request.method == "PATCH"
-                and bool(request.data) and set(request.data) <= {"attendance", "route", "learner_count", "starts_at"})
+                and bool(request.data) and set(request.data) <= {"attendance", "route", "learner_count", "starts_at", "students", "branch_id"})
