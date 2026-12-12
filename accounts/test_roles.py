@@ -165,3 +165,57 @@ class StaffRoleTests(TestCase):
         self.assertFalse(Lesson.objects.exists())
         payload.update(students=[], vehicle=None)
         self.assertEqual(self.client.post("/api/lessons/", payload, format="json").status_code, 400)
+
+    def test_instructor_replaces_and_adds_students_to_reserved_lesson(self):
+        from vehicles.models import Vehicle, Reservation
+        self.login_role("instructor")
+        branch = self.student.branch
+        second = Student.objects.create(code="replacement", name="Replacement", branch=branch, course="manual", enrolled_on=date.today())
+        third = Student.objects.create(code="additional", name="Additional", branch=branch, course="manual", enrolled_on=date.today())
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        lesson = Lesson.objects.create(student=self.student, instructor=Instructor.objects.first(), starts_at=start)
+        lesson.students.add(self.student)
+        vehicle = Vehicle.objects.create(registration="EDIT-GROUP", name="Training car", branch=branch, kind="manual")
+        reservation = Reservation.objects.create(vehicle=vehicle, lesson=lesson, instructor=lesson.instructor, purpose="lesson",
+            starts_at=start, ends_at=start + timedelta(hours=1))
+        path = f"/api/lessons/{lesson.pk}/"
+        response = self.client.patch(path, {"students": [second.pk, third.pk]}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.student_id, second.pk)
+        self.assertEqual(set(lesson.students.values_list("pk", flat=True)), {second.pk, third.pk})
+        self.assertEqual(lesson.learner_count, 2)
+        self.assertTrue(Reservation.objects.filter(pk=reservation.pk, lesson=lesson).exists())
+        self.assertEqual(self.client.patch(path, {"students": []}, format="json").status_code, 400)
+        conflict = Lesson.objects.create(student=self.student, instructor=lesson.instructor, starts_at=start + timedelta(hours=2))
+        conflict.students.add(self.student)
+        response = self.client.patch(path, {"students": [second.pk, third.pk, self.student.pk], "starts_at": conflict.starts_at.isoformat()}, format="json")
+        self.assertEqual(response.status_code, 400)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.learner_count, 2)
+        self.assertEqual(lesson.starts_at, start)
+
+    def test_instructor_deletes_only_scheduled_unused_lessons(self):
+        from vehicles.models import Vehicle, Reservation
+        self.login_role("instructor")
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        lesson = Lesson.objects.create(student=self.student, instructor=Instructor.objects.first(), starts_at=start)
+        lesson.students.add(self.student)
+        vehicle = Vehicle.objects.create(registration="DELETE-GROUP", name="Training car", branch=self.student.branch, kind="manual")
+        reservation = Reservation.objects.create(vehicle=vehicle, lesson=lesson, instructor=lesson.instructor, purpose="lesson",
+            starts_at=start, ends_at=start + timedelta(hours=1))
+        path = f"/api/lessons/{lesson.pk}/"
+        lesson.attendance = "present"
+        lesson.save()
+        self.assertEqual(self.client.delete(path).status_code, 400)
+        lesson.attendance = "scheduled"
+        lesson.save()
+        reservation.used_at = start
+        reservation.save()
+        self.assertEqual(self.client.delete(path).status_code, 400)
+        reservation.used_at = None
+        reservation.save()
+        self.assertEqual(self.client.delete(path).status_code, 204)
+        self.assertFalse(Lesson.objects.filter(pk=lesson.pk).exists())
+        self.assertFalse(Reservation.objects.filter(pk=reservation.pk).exists())
+        self.assertTrue(Student.objects.filter(pk=self.student.pk).exists())

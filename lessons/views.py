@@ -1,3 +1,9 @@
+from django.db import transaction
+from django.db.models import F
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework import status
+
 from common.views import CollectionAPIView, DetailAPIView
 
 from .models import Lesson
@@ -17,3 +23,16 @@ class LessonCollectionAPIView(CollectionAPIView):
 class LessonDetailAPIView(DetailAPIView):
     queryset = LessonCollectionAPIView.queryset
     serializer_class = LessonSerializer
+
+    @transaction.atomic
+    def delete(self, request, identifier):
+        lesson = self.get_object(identifier)
+        Lesson.objects.filter(pk=lesson.pk).update(attendance=F("attendance"))
+        lesson.refresh_from_db()
+        if lesson.attendance != Lesson.Attendance.SCHEDULED:
+            raise ValidationError("Only scheduled lessons can be deleted.")
+        reservation = getattr(lesson, "vehicle_reservation", None)
+        if reservation and reservation.used_at:
+            raise ValidationError("A lesson with recorded vehicle usage cannot be deleted.")
+        lesson.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
