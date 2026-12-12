@@ -28,3 +28,18 @@ class Lesson(models.Model):
             models.UniqueConstraint(fields=("student", "starts_at"), name="unique_student_lesson_slot"),
             models.UniqueConstraint(fields=("instructor", "starts_at"), name="unique_instructor_lesson_slot"),
         ]
+
+    def attendance_for(self, student_id):
+        for mark in self.student_attendance.all():
+            if mark.student_id == student_id:
+                return mark.attendance
+        return self.attendance
+
+
+class LessonStudentAttendance(models.Model):
+    lesson = models.ForeignKey(Lesson, related_name="student_attendance", on_delete=models.CASCADE)
+    student = models.ForeignKey(Student, related_name="lesson_attendance", on_delete=models.CASCADE)
+    attendance = models.CharField(max_length=12, choices=Lesson.Attendance.choices, default=Lesson.Attendance.SCHEDULED)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("lesson", "student"), name="unique_lesson_student_attendance")]

@@ -262,3 +262,45 @@ class StaffRoleTests(TestCase):
         self.assertIsNone(row["training"]["remaining"])
         self.assertIsNone(row["training"]["progress"])
         self.assertNotIn("training", self.client.get("/api/attendance/?kind=instructors").data["rows"][0])
+
+    def test_four_students_have_independent_lesson_attendance_and_balances(self):
+        from attendance.views import training_totals, lesson_marks
+        from lessons.models import LessonStudentAttendance
+        self.login_role("instructor")
+        people = [self.student]
+        for index in range(3):
+            people.append(Student.objects.create(code=f"individual-{index}", name=f"Learner {index}", branch=self.student.branch,
+                course="manual", enrolled_on=date.today(), planned_classes=20))
+        self.student.planned_classes = 20
+        self.student.save()
+        start = (timezone.localtime() - timedelta(days=1)).replace(minute=0, second=0, microsecond=0)
+        lesson = Lesson.objects.create(student=self.student, instructor=Instructor.objects.first(), starts_at=start, learner_count=4)
+        lesson.students.set(people)
+        path = f"/api/lessons/{lesson.pk}/"
+        for person, mark in zip(people, ["present", "absent", "late", "scheduled"]):
+            response = self.client.patch(path, {"attendance_student": person.pk, "attendance": mark}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+        # Re-saving the same mark must not add a completed class.
+        self.client.patch(path, {"attendance_student": people[0].pk, "attendance": "present"}, format="json")
+        response = self.client.get(path)
+        marks = {item["student"]: item["attendance"] for item in response.data["student_attendance"]}
+        self.assertEqual([marks[p.pk] for p in people], ["present", "absent", "late", "scheduled"])
+        self.assertEqual(LessonStudentAttendance.objects.filter(lesson=lesson).count(), 4)
+        totals = training_totals(people)
+        self.assertEqual([totals[p.pk]["completed"] for p in people], [1, 0, 1, 0])
+        self.assertEqual([totals[p.pk]["remaining"] for p in people], [19, 20, 19, 20])
+        daily = lesson_marks([p.pk for p in people], timezone.localdate(start), timezone.localdate(start))
+        self.assertEqual(daily[(people[1].pk, timezone.localdate(start))], "absent")
+        self.assertNotIn((people[3].pk, timezone.localdate(start)), daily)
+        self.assertEqual(self.client.patch(path, {"attendance": "present"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(path, {"attendance_student": 999999, "attendance": "present"}, format="json").status_code, 400)
+        self.assertEqual(self.client.delete(path).status_code, 400)
+        self.assertEqual(self.client.patch(path, {"students": [people[0].pk]}, format="json").status_code, 400)
+        for mark in ("present", "absent", "late", "scheduled"):
+            filtered = self.client.get(f"/api/lessons/?attendance={mark}")
+            self.assertEqual([row["id"] for row in filtered.data], [lesson.pk])
+        future = Lesson.objects.create(student=self.student, instructor=lesson.instructor, starts_at=start + timedelta(days=3), learner_count=4)
+        future.students.set(people)
+        denied = self.client.patch(f"/api/lessons/{future.pk}/", {"attendance_student": people[0].pk, "attendance": "present"}, format="json")
+        self.assertEqual(denied.status_code, 400)
+        self.assertFalse(future.student_attendance.exists())

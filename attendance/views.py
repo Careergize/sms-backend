@@ -26,14 +26,16 @@ def lesson_marks(person_ids, start, end):
     lessons = Lesson.objects.filter(
         Q(student_id__in=person_ids) | Q(students__pk__in=person_ids),
         starts_at__date__range=(start, end),
-        attendance__in=[*Attendance.Status.values, Lesson.Attendance.LATE],
-    ).distinct().prefetch_related("students")
+    ).distinct().prefetch_related("students", "student_attendance")
     marks = {}
     requested = set(person_ids)
     for lesson in lessons:
-        status = Attendance.Status.PRESENT if lesson.attendance == Lesson.Attendance.LATE else lesson.attendance
         ids = {person.pk for person in lesson.students.all()} | {lesson.student_id}
         for person_id in ids & requested:
+            status = lesson.attendance_for(person_id)
+            if status == Lesson.Attendance.SCHEDULED:
+                continue
+            status = Attendance.Status.PRESENT if status == Lesson.Attendance.LATE else status
             key = (person_id, timezone.localdate(lesson.starts_at))
             if status == Attendance.Status.PRESENT or key not in marks:
                 marks[key] = status
@@ -44,16 +46,17 @@ def training_totals(people):
     now = timezone.now()
     ids = {person.pk for person in people}
     totals = {person.pk: {"planned": person.planned_classes, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0} for person in people}
-    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids)).distinct().prefetch_related("students")
+    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids)).distinct().prefetch_related("students", "student_attendance")
     for lesson in lessons:
         members = ({person.pk for person in lesson.students.all()} | {lesson.student_id}) & ids
         for person_id in members:
             row = totals[person_id]
-            if lesson.starts_at <= now and lesson.attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
+            attendance = lesson.attendance_for(person_id)
+            if lesson.starts_at <= now and attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
                 row["completed"] += 1
-            elif lesson.starts_at <= now and lesson.attendance == Lesson.Attendance.ABSENT:
+            elif lesson.starts_at <= now and attendance == Lesson.Attendance.ABSENT:
                 row["absent"] += 1
-            elif lesson.attendance == Lesson.Attendance.SCHEDULED:
+            elif attendance == Lesson.Attendance.SCHEDULED:
                 row["upcoming" if lesson.starts_at + timedelta(minutes=Lesson.DURATION_MINUTES) > now else "awaiting_mark"] += 1
     for row in totals.values():
         row["remaining"] = max(row["planned"] - row["completed"], 0) if row["planned"] is not None else None

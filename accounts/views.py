@@ -106,15 +106,15 @@ class StudentPortalAPIView(APIView):
             licence["record"].pop(private_field)
         licence["documents"].pop("supporting", None)
         now = timezone.now()
-        records = list(Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor__branch", "vehicle_reservation__vehicle"))
+        records = list(Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor__branch", "vehicle_reservation__vehicle").prefetch_related("student_attendance"))
         duration = timedelta(minutes=Lesson.DURATION_MINUTES)
         lessons = [
             lesson for lesson in records
-            if lesson.attendance == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration > now
+            if lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration > now
         ]
-        late = sum(lesson.attendance == Lesson.Attendance.LATE for lesson in records)
-        attended = late + sum(lesson.attendance == Lesson.Attendance.PRESENT for lesson in records)
-        absent = sum(lesson.attendance == Lesson.Attendance.ABSENT for lesson in records)
+        late = sum(lesson.attendance_for(student.pk) == Lesson.Attendance.LATE for lesson in records)
+        attended = late + sum(lesson.attendance_for(student.pk) == Lesson.Attendance.PRESENT for lesson in records)
+        absent = sum(lesson.attendance_for(student.pk) == Lesson.Attendance.ABSENT for lesson in records)
         summary = {"total": len(records), "completed": attended, "remaining": len(lessons)}
         summary["total_fee"] = str(student.total_fee) if student.total_fee is not None else None
         summary["amount_paid"] = str(student.amount_paid) if student.amount_paid is not None else None
@@ -138,14 +138,14 @@ class StudentPortalAPIView(APIView):
                 "starts_at": lesson.starts_at.isoformat(),
                 "ends_at": (lesson.starts_at + duration).isoformat(),
                 "date": timezone.localdate(lesson.starts_at),
-                "in_progress": lesson.attendance == Lesson.Attendance.SCHEDULED and lesson.starts_at <= now < lesson.starts_at + duration,
-                "attendance_pending": lesson.attendance == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration <= now,
+                "in_progress": lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at <= now < lesson.starts_at + duration,
+                "attendance_pending": lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration <= now,
                 "branch": student.branch.name,
                 "instructor": lesson.instructor.name,
                 "vehicle": reservation.vehicle.registration if reservation else None,
                 "route": lesson.route,
                 "learner_count": lesson.learner_count,
-                "attendance": lesson.attendance,
+                "attendance": lesson.attendance_for(student.pk),
             }
 
         upcoming_ids = {lesson.pk for lesson in lessons}
@@ -176,7 +176,7 @@ class StudentPortalAPIView(APIView):
                 "history": [{
                     "starts_at": lesson.starts_at.isoformat(),
                     "date": timezone.localdate(lesson.starts_at),
-                    "status": lesson.attendance,
+                    "status": lesson.attendance_for(student.pk),
                     "instructor": lesson.instructor.name,
                 } for lesson in records],
             },

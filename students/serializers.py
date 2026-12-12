@@ -69,8 +69,11 @@ class StudentDetailSerializer(StudentSerializer):
 
     def get_lessons(self, student):
         from lessons.models import Lesson
-        lessons = Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor", "student", "vehicle_reservation__vehicle").prefetch_related("students")
-        return LessonSerializer(lessons, many=True).data
+        lessons = Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor", "student", "vehicle_reservation__vehicle").prefetch_related("students", "student_attendance")
+        data = LessonSerializer(lessons, many=True).data
+        for item, lesson in zip(data, lessons):
+            item["attendance"] = lesson.attendance_for(student.pk)
+        return data
 
 
 class StudentFilters(BranchFilterSerializer):
