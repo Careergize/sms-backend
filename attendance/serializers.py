@@ -24,3 +24,9 @@ class AttendanceMark(serializers.Serializer):
         if value > timezone.localdate():
             raise serializers.ValidationError("Attendance can only be marked for today or an earlier date.")
         return value
+
+
+class TrainingPlanUpdate(serializers.Serializer):
+    action = serializers.ChoiceField(choices=("training-plan",))
+    person = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+    planned_classes = serializers.IntegerField(min_value=1, max_value=32767, allow_null=True)

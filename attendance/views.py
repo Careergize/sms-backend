@@ -14,7 +14,7 @@ from lessons.models import Lesson
 from students.models import Student
 
 from .models import Attendance
-from .serializers import AttendanceMark, AttendanceQuery
+from .serializers import AttendanceMark, AttendanceQuery, TrainingPlanUpdate
 
 PEOPLE = {
     "students": (Student, "student", "enrolled_on"),
@@ -38,6 +38,27 @@ def lesson_marks(person_ids, start, end):
             if status == Attendance.Status.PRESENT or key not in marks:
                 marks[key] = status
     return marks
+
+
+def training_totals(people):
+    now = timezone.now()
+    ids = {person.pk for person in people}
+    totals = {person.pk: {"planned": person.planned_classes, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0} for person in people}
+    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids)).distinct().prefetch_related("students")
+    for lesson in lessons:
+        members = ({person.pk for person in lesson.students.all()} | {lesson.student_id}) & ids
+        for person_id in members:
+            row = totals[person_id]
+            if lesson.starts_at <= now and lesson.attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
+                row["completed"] += 1
+            elif lesson.starts_at <= now and lesson.attendance == Lesson.Attendance.ABSENT:
+                row["absent"] += 1
+            elif lesson.attendance == Lesson.Attendance.SCHEDULED:
+                row["upcoming" if lesson.starts_at + timedelta(minutes=Lesson.DURATION_MINUTES) > now else "awaiting_mark"] += 1
+    for row in totals.values():
+        row["remaining"] = max(row["planned"] - row["completed"], 0) if row["planned"] is not None else None
+        row["progress"] = min(round(row["completed"] * 100 / row["planned"]), 100) if row["planned"] else None
+    return totals
 
 
 class AttendanceAPIView(APIView):
@@ -77,6 +98,7 @@ class AttendanceAPIView(APIView):
         }
         inferred = lesson_marks(ids, start, end) if role == "student" else {}
 
+        training = training_totals(people) if role == "student" else {}
         rows = []
         for person in people:
             marks = {}
@@ -98,10 +120,18 @@ class AttendanceAPIView(APIView):
                     "id": person.pk, "code": person.code, "name": person.name,
                     "branch": branches.get(selected_date.isoformat(), next(iter(branches.values()))),
                     "marks": marks,
+                    **({"training": training[person.pk]} if role == "student" else {}),
                 })
         return Response({"date": selected_date, "today": timezone.localdate(), "days": days, "rows": rows})
 
     def post(self, request):
+        if request.data.get("action") == "training-plan":
+            plan = TrainingPlanUpdate(data=request.data)
+            plan.is_valid(raise_exception=True)
+            person = get_object_or_404(Student, pk=plan.validated_data["person"])
+            person.planned_classes = plan.validated_data["planned_classes"]
+            person.save(update_fields=["planned_classes"])
+            return Response({"person": person.pk, "planned_classes": person.planned_classes})
         mark = AttendanceMark(data=request.data)
         mark.is_valid(raise_exception=True)
         values = mark.validated_data

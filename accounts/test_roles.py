@@ -219,3 +219,46 @@ class StaffRoleTests(TestCase):
         self.assertFalse(Lesson.objects.filter(pk=lesson.pk).exists())
         self.assertFalse(Reservation.objects.filter(pk=reservation.pk).exists())
         self.assertTrue(Student.objects.filter(pk=self.student.pk).exists())
+
+    def test_attendance_training_totals_count_lessons_across_dates_and_groups(self):
+        from attendance.models import Attendance
+        self.login_role("instructor")
+        self.student.planned_classes = 20
+        self.student.save()
+        second = Student.objects.create(code="progress-second", name="Second learner", branch=self.student.branch,
+            course="manual", enrolled_on=date.today(), planned_classes=10)
+        teacher = Instructor.objects.first()
+        start = (timezone.localtime() - timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        for offset, mark in enumerate(["present", "late", "absent", "scheduled"]):
+            lesson = Lesson.objects.create(student=self.student, instructor=teacher, starts_at=start + timedelta(hours=offset), attendance=mark)
+            lesson.students.add(self.student, second)
+        upcoming = Lesson.objects.create(student=self.student, instructor=teacher, starts_at=timezone.now() + timedelta(days=1))
+        upcoming.students.add(self.student)
+        Attendance.objects.create(student=self.student, branch=self.student.branch, date=timezone.localdate(), status="present")
+        for period in ("day", "month"):
+            response = self.client.get(f"/api/attendance/?kind=students&period={period}")
+            self.assertEqual(response.status_code, 200, response.data)
+            rows = {row["id"]: row for row in response.data["rows"]}
+            self.assertEqual(rows[self.student.pk]["training"], {"planned": 20, "completed": 2,
+                "remaining": 18, "upcoming": 1, "absent": 1, "awaiting_mark": 1, "progress": 10})
+            self.assertEqual(rows[second.pk]["training"]["completed"], 2)
+            self.assertEqual(rows[second.pk]["training"]["remaining"], 8)
+        # A daily presence mark does not create another completed class.
+        self.assertEqual(rows[self.student.pk]["training"]["completed"], 2)
+
+    def test_attendance_can_set_clear_and_validate_training_plan(self):
+        self.login_role("instructor")
+        payload = {"action": "training-plan", "person": self.student.pk, "planned_classes": 20}
+        self.assertEqual(self.client.post("/api/attendance/", payload, format="json").status_code, 200)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.planned_classes, 20)
+        payload["planned_classes"] = -1
+        self.assertEqual(self.client.post("/api/attendance/", payload, format="json").status_code, 400)
+        payload["planned_classes"] = None
+        self.assertEqual(self.client.post("/api/attendance/", payload, format="json").status_code, 200)
+        response = self.client.get("/api/attendance/?kind=students")
+        row = next(row for row in response.data["rows"] if row["id"] == self.student.pk)
+        self.assertIsNone(row["training"]["planned"])
+        self.assertIsNone(row["training"]["remaining"])
+        self.assertIsNone(row["training"]["progress"])
+        self.assertNotIn("training", self.client.get("/api/attendance/?kind=instructors").data["rows"][0])

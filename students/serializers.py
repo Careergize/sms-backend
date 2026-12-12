@@ -22,6 +22,7 @@ class StudentSerializer(serializers.ModelSerializer):
             fields = {name: field for name, field in fields.items() if name in ("id", "code", "name", "branch", "course", "status")}
         return fields
 
+    planned_classes = serializers.IntegerField(min_value=1, max_value=32767, required=False, allow_null=True)
     total_fee = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
     amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
 
@@ -31,7 +32,7 @@ class StudentSerializer(serializers.ModelSerializer):
             "id", "code", "registration", "name", "branch", "course", "status",
             "payment", "enrolled_on", "phone", "guardian_name", "guardian_phone",
             "parivahan_application_number", "birth_date",
-            "instructor", "total_fee", "amount_paid",
+            "instructor", "total_fee", "amount_paid", "planned_classes",
         )
         read_only_fields = ("registration", "birth_date")
 
