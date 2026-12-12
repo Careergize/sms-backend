@@ -25,6 +25,7 @@ The server listens on `http://127.0.0.1:8011`. On a fresh database, the seed com
 | `/api/auth/me/` | GET the authenticated staff profile |
 | `/api/auth/logout/` | POST to revoke the staff token |
 | `/api/branches/` | GET, POST branches |
+| `/api/branches/public/` | Public GET of active branches and their contact/location details |
 | `/api/students/` | GET, POST students. Filters include `branch`, `status`, and `payment` |
 | `/api/instructors/` | GET, POST instructors. Filters include `branch` and `status` |
 | `/api/lessons/` | GET, POST lessons. Filters include `branch`, `attendance`, `date_from`, and `date_to` |
