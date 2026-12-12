@@ -22,10 +22,13 @@ class EnquiryFilters(serializers.Serializer):
 def registration_birth_date(message):
     lines = message.splitlines()
     label = "Date of birth: "
-    if len(lines) < 3 or lines[0] != "Student registration request" or not lines[2].startswith(label):
+    if not lines or lines[0] != "Student registration request":
+        raise serializers.ValidationError("Enter a valid date of birth.")
+    date_lines = [line for line in lines[1:3] if line.startswith(label)]
+    if len(date_lines) != 1:
         raise serializers.ValidationError("Enter a valid date of birth.")
     try:
-        birth_date = date.fromisoformat(lines[2].removeprefix(label))
+        birth_date = date.fromisoformat(date_lines[0].removeprefix(label))
     except ValueError:
         raise serializers.ValidationError("Enter a valid date of birth.") from None
     today = timezone.localdate()
