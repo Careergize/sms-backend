@@ -6,6 +6,14 @@ from .models import Instructor
 
 
 class InstructorSerializer(serializers.ModelSerializer):
+    def get_fields(self):
+        from accounts.roles import staff_role
+        fields = super().get_fields()
+        request = self.context.get("request")
+        if request and staff_role(request.user) == "instructor":
+            return {name: field for name, field in fields.items() if name in ("id", "code", "name", "branch", "status")}
+        return fields
+
     class Meta:
         model = Instructor
         fields = (

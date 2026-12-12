@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 from lessons.models import Lesson
 from students.licences import document_response, licence_data, licence_students, validate_document
 from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student
+from .roles import staff_role
 
 
 def access_code_digest(code):
@@ -237,10 +238,10 @@ class LoginAPIView(APIView):
         credentials = LoginSerializer(data=request.data)
         credentials.is_valid(raise_exception=True)
         user = authenticate(request=request, **credentials.validated_data)
-        if user is None or not user.is_staff:
+        if user is None or not staff_role(user):
             return Response({"detail": "Invalid staff credentials."}, status=status.HTTP_401_UNAUTHORIZED)
         token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "username": user.get_username()})
+        return Response({"token": token.key, "username": user.get_username(), "role": staff_role(user)})
 
 
 class LogoutAPIView(APIView):
@@ -251,4 +252,4 @@ class LogoutAPIView(APIView):
 
 class ProfileAPIView(APIView):
     def get(self, request):
-        return Response({"username": request.user.get_username(), "is_staff": request.user.is_staff})
+        return Response({"username": request.user.get_username(), "is_staff": request.user.is_staff, "role": staff_role(request.user)})

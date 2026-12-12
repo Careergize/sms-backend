@@ -36,17 +36,17 @@ class CollectionAPIView(ResourceAPIView):
                 self.filters.get(key, key): value
                 for key, value in params.validated_data.items()
             })
-        return Response(self.serializer_class(queryset, many=True).data)
+        return Response(self.serializer_class(queryset, many=True, context={"request": request}).data)
 
     def post(self, request):
-        serializer = self.serializer_class(data=request.data)
+        serializer = self.serializer_class(data=request.data, context={"request": request})
         self.save(serializer)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class DetailAPIView(ResourceAPIView):
     def get(self, request, identifier):
-        return Response(self.serializer_class(self.get_object(identifier)).data)
+        return Response(self.serializer_class(self.get_object(identifier), context={"request": request}).data)
 
     def put(self, request, identifier):
         return self.update(request, identifier, partial=False)
@@ -56,7 +56,7 @@ class DetailAPIView(ResourceAPIView):
 
     def update(self, request, identifier, partial):
         serializer = self.serializer_class(
-            self.get_object(identifier), data=request.data, partial=partial,
+            self.get_object(identifier), data=request.data, partial=partial, context={"request": request},
         )
         self.save(serializer)
         return Response(serializer.data)

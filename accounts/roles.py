@@ -1,0 +1,45 @@
+from rest_framework.permissions import BasePermission, SAFE_METHODS
+
+
+def staff_role(user):
+    if not user or not user.is_authenticated or not user.is_active or not user.is_staff:
+        return None
+    if user.is_superuser:
+        return "manager"
+    groups = set(user.groups.values_list("name", flat=True))
+    return next((role.lower() for role in ("Manager", "Reception", "Instructor") if role in groups), None)
+
+
+class StaffRolePermission(BasePermission):
+    message = "Your staff role does not have access to this action."
+
+    def has_permission(self, request, view):
+        role = staff_role(request.user)
+        if not role:
+            return False
+        path = request.path
+        if path in ("/api/auth/me/", "/api/auth/logout/"):
+            return True
+        if role == "manager":
+            return True
+        finance = path.startswith(("/api/reports/", "/api/operations/", "/api/assistant/", "/api/students/fee-proofs/",
+                                   "/api/vehicles/fuel/", "/api/vehicles/maintenance/")) or "/finance/" in path
+        if finance:
+            return False
+        if role == "reception":
+            if path == "/api/students/" and "payment" in request.query_params:
+                return False
+            if path == "/api/dashboard/":
+                return False
+            if request.method not in SAFE_METHODS and path.startswith("/api/students/"):
+                if {"total_fee", "amount_paid", "payment", "pending_amount", "payment_proofs"} & set(request.data):
+                    return False
+            return path.startswith(("/api/branches/", "/api/students/", "/api/instructors/", "/api/lessons/", "/api/attendance/", "/api/vehicles/", "/api/enquiries/", "/api/catalog/"))
+        if request.method in SAFE_METHODS:
+            return path.startswith(("/api/lessons/", "/api/attendance/", "/api/vehicles/")) or path in (
+                "/api/students/", "/api/instructors/", "/api/branches/",
+            )
+        if path == "/api/attendance/" and request.method == "POST":
+            return True
+        return (path.startswith("/api/lessons/") and path != "/api/lessons/" and request.method == "PATCH"
+                and set(request.data) == {"attendance"})

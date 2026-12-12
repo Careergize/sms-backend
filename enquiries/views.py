@@ -3,7 +3,8 @@ import re
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import AllowAny
+from accounts.roles import StaffRolePermission
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -24,7 +25,7 @@ class EnquiryCollectionAPIView(CollectionAPIView):
     filter_serializer_class = EnquiryFilters
 
     def get_permissions(self):
-        permission = AllowAny if self.request.method in ("POST",) else IsAdminUser
+        permission = AllowAny if self.request.method in ("POST",) else StaffRolePermission
         return [permission()]
 
     def get_throttles(self):
@@ -44,7 +45,7 @@ class EnquiryDetailAPIView(DetailAPIView):
 
 
 class RegistrationApprovalAPIView(CollectionAPIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [StaffRolePermission]
     http_method_names = ["post", "options"]
 
     @transaction.atomic
@@ -76,7 +77,7 @@ class RegistrationApprovalAPIView(CollectionAPIView):
 
 
 class RegistrationAccessAPIView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [StaffRolePermission]
 
     @transaction.atomic
     def post(self, request, identifier):

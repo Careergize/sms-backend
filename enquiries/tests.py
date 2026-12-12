@@ -16,7 +16,7 @@ from students.serializers import StudentSerializer
 class RegistrationStudentCodeTests(TestCase):
     def test_name_birth_date_ids_collisions_and_access(self):
         branch = Branch.objects.create(code="VCH", name="Vanchiyoor")
-        user = get_user_model().objects.create_user(username="staff", is_staff=True)
+        user = get_user_model().objects.create_user(username="staff", is_staff=True, is_superuser=True)
         factory = APIRequestFactory()
         for expected in ("varun-26071994", "varun-26071994-1"):
             enquiry = Enquiry.objects.create(name="Varun Vasanthan", phone="1234567890",

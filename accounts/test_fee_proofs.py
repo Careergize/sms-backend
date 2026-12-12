@@ -39,7 +39,7 @@ class FeeProofTests(TestCase):
         self.assertEqual(len(summary["payment_proofs"]), 1)
         path = f"/api/students/fee-proofs/{proof.pk}/"
         self.assertIn(self.client.get(path).status_code, (401, 403))
-        self.client.force_authenticate(get_user_model().objects.create_user(username="fee-staff", is_staff=True))
+        self.client.force_authenticate(get_user_model().objects.create_user(username="fee-staff", is_staff=True, is_superuser=True))
         self.assertEqual(self.client.get(path).status_code, 200)
 
     def test_rejects_invalid_files_amount_and_unauthenticated_uploads(self):

@@ -9,6 +9,18 @@ from .models import Student
 
 
 class StudentSerializer(serializers.ModelSerializer):
+    def get_fields(self):
+        from accounts.roles import staff_role
+        fields = super().get_fields()
+        request = self.context.get("request")
+        role = staff_role(request.user) if request else "manager"
+        if role != "manager":
+            for name in ("total_fee", "amount_paid", "payment", "pending_amount", "payment_proofs"):
+                fields.pop(name, None)
+        if role == "instructor":
+            fields = {name: field for name, field in fields.items() if name in ("id", "code", "name", "branch", "course", "status")}
+        return fields
+
     total_fee = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
     amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
 

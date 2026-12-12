@@ -1,4 +1,5 @@
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import AllowAny
+from accounts.roles import StaffRolePermission
 
 from common.views import CollectionAPIView, DetailAPIView
 
@@ -12,7 +13,7 @@ class CatalogEntryCollectionAPIView(CollectionAPIView):
     filter_serializer_class = CatalogEntryFilters
 
     def get_permissions(self):
-        permission = AllowAny if self.request.method in ("GET", "HEAD", "OPTIONS") else IsAdminUser
+        permission = AllowAny if self.request.method in ("GET", "HEAD", "OPTIONS") else StaffRolePermission
         return [permission()]
 
 
@@ -22,5 +23,5 @@ class CatalogEntryDetailAPIView(DetailAPIView):
     lookup_field = "slug"
 
     def get_permissions(self):
-        permission = AllowAny if self.request.method in ("GET", "HEAD", "OPTIONS") else IsAdminUser
+        permission = AllowAny if self.request.method in ("GET", "HEAD", "OPTIONS") else StaffRolePermission
         return [permission()]
