@@ -9,7 +9,7 @@ class InstructorSerializer(serializers.ModelSerializer):
     class Meta:
         model = Instructor
         fields = (
-            "id", "code", "name", "mobile", "email", "address",
+            "id", "code", "name", "mobile", "emergency_contact_number", "email", "address",
             "branch", "experience_years", "licence_number", "licence_valid_until", "joined_on", "status",
         )
 
