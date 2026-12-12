@@ -12,6 +12,7 @@ from common.views import CollectionAPIView, DetailAPIView
 from accounts.views import issue_student_access
 from branches.models import Branch
 from students.models import Student
+from students.codes import registration_student_code
 
 from .models import Enquiry
 from .serializers import EnquiryFilters, EnquirySerializer, PublicEnquirySerializer, registration_birth_date
@@ -64,7 +65,8 @@ class RegistrationApprovalAPIView(CollectionAPIView):
         birth_date = registration_birth_date(enquiry.message) if "Date of birth: " in enquiry.message else None
         application = re.search(r"^Parivahan application number: ([A-Za-z0-9_/-]{4,40})\r?$", enquiry.message, re.MULTILINE)
         student = Student.objects.create(
-            code=f"registration-{identifier}", name=enquiry.name, phone=enquiry.phone, email=enquiry.email,
+            code=registration_student_code(Student.objects, enquiry.name, birth_date, identifier),
+            registration=enquiry, name=enquiry.name, phone=enquiry.phone, email=enquiry.email,
             parivahan_application_number=application.group(1) if application else "",
             enrolled_on=timezone.localdate(), **fields.validated_data,
         )
@@ -79,7 +81,7 @@ class RegistrationAccessAPIView(APIView):
     @transaction.atomic
     def post(self, request, identifier):
         enquiry = Enquiry.objects.filter(pk=identifier, status=Enquiry.Status.CLOSED).first()
-        student = Student.objects.select_for_update().filter(code=f"registration-{identifier}").first()
+        student = Student.objects.select_for_update().filter(registration_id=identifier).first()
         if enquiry is None or student is None:
             return Response({"detail": "No approved student was found."}, status=status.HTTP_404_NOT_FOUND)
         birth_date = student.birth_date or registration_birth_date(enquiry.message)

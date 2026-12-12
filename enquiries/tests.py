@@ -1,9 +1,53 @@
 from datetime import date
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
+from django.contrib.auth import get_user_model
+from rest_framework.test import APIRequestFactory, force_authenticate
 from rest_framework import serializers
 
 from .serializers import registration_birth_date
+from .models import Enquiry
+from .views import RegistrationApprovalAPIView, RegistrationAccessAPIView
+from branches.models import Branch
+from students.models import Student
+from students.serializers import StudentSerializer
+
+
+class RegistrationStudentCodeTests(TestCase):
+    def test_name_birth_date_ids_collisions_and_access(self):
+        branch = Branch.objects.create(code="VCH", name="Vanchiyoor")
+        user = get_user_model().objects.create_user(username="staff", is_staff=True)
+        factory = APIRequestFactory()
+        for expected in ("varun-26071994", "varun-26071994-1"):
+            enquiry = Enquiry.objects.create(name="Varun Vasanthan", phone="1234567890",
+                message="Student registration request\nDate of birth: 1994-07-26\nTest")
+            request = factory.post("/", {"branch": branch.pk, "course": "two-wheeler"})
+            force_authenticate(request, user=user)
+            response = RegistrationApprovalAPIView.as_view()(request, identifier=enquiry.pk)
+            self.assertEqual(response.status_code, 201)
+            student = Student.objects.get(pk=response.data["id"])
+            self.assertEqual(student.code, expected)
+            self.assertEqual(student.registration_id, enquiry.pk)
+            self.assertEqual(StudentSerializer(student).data["birth_date"], "1994-07-26")
+            request = factory.post("/")
+            force_authenticate(request, user=user)
+            self.assertEqual(RegistrationAccessAPIView.as_view()(request, identifier=enquiry.pk).status_code, 200)
+
+    def test_existing_registration_is_renamed_and_linked(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+
+        branch = Branch.objects.create(code="VCH", name="Vanchiyoor")
+        enquiry = Enquiry.objects.create(name="Varun Vasanthan", phone="1234567890", status="closed",
+            message="Student registration request\nDate of birth: 1994-07-26")
+        student = Student.objects.create(code=f"registration-{enquiry.pk}", name=enquiry.name,
+            branch=branch, course="two-wheeler", enrolled_on=date.today(), birth_date=date(1994, 7, 26))
+        migration = import_module("students.migrations.0009_registration_student_codes")
+        migration.update_registration_codes(apps, connection.schema_editor())
+        student.refresh_from_db()
+        self.assertEqual(student.code, "varun-26071994")
+        self.assertEqual(student.registration_id, enquiry.pk)
 
 
 class RegistrationBirthDateTests(SimpleTestCase):

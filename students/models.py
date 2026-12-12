@@ -21,6 +21,10 @@ class Student(models.Model):
         UNPAID = "unpaid", "Unpaid"
 
     code = models.SlugField(max_length=32, unique=True)
+    registration = models.OneToOneField(
+        "enquiries.Enquiry", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="approved_student",
+    )
     name = models.CharField(max_length=120)
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="students")
     course = models.CharField(max_length=16, choices=Course)

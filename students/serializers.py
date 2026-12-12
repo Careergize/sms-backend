@@ -15,11 +15,12 @@ class StudentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Student
         fields = (
-            "id", "code", "name", "branch", "course", "status",
+            "id", "code", "registration", "name", "branch", "course", "status",
             "payment", "enrolled_on", "phone", "guardian_name", "guardian_phone",
-            "parivahan_application_number",
+            "parivahan_application_number", "birth_date",
             "instructor", "total_fee", "amount_paid",
         )
+        read_only_fields = ("registration", "birth_date")
 
     def validate(self, attrs):
         fee = attrs.get("total_fee", getattr(self.instance, "total_fee", None))
