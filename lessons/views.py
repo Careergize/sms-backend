@@ -11,7 +11,7 @@ from .serializers import LessonFilters, LessonSerializer
 
 
 class LessonCollectionAPIView(CollectionAPIView):
-    queryset = Lesson.objects.select_related("student", "instructor", "vehicle_reservation__vehicle").prefetch_related("students", "student_attendance")
+    queryset = Lesson.objects.select_related("student", "instructor", "vehicle_reservation__vehicle").prefetch_related("students", "student_attendance__student", "availability_responses")
     serializer_class = LessonSerializer
     filter_serializer_class = LessonFilters
     def get(self, request):

@@ -15,7 +15,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from lessons.models import Lesson
+from lessons.models import Lesson, LessonAvailability
 from students.licences import document_response, licence_data, licence_students, validate_document
 from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student
 from .roles import staff_role
@@ -106,7 +106,7 @@ class StudentPortalAPIView(APIView):
             licence["record"].pop(private_field)
         licence["documents"].pop("supporting", None)
         now = timezone.now()
-        records = list(Lesson.objects.filter(Q(student=student) | Q(students=student)).distinct().select_related("instructor__branch", "vehicle_reservation__vehicle").prefetch_related("student_attendance"))
+        records = list(Lesson.objects.filter(Q(student=student) | Q(students=student) | Q(student_attendance__student=student)).distinct().select_related("instructor__branch", "vehicle_reservation__vehicle").prefetch_related("student_attendance", "availability_responses"))
         duration = timedelta(minutes=Lesson.DURATION_MINUTES)
         lessons = [
             lesson for lesson in records
@@ -135,6 +135,9 @@ class StudentPortalAPIView(APIView):
         def lesson_data(lesson):
             reservation = getattr(lesson, "vehicle_reservation", None)
             return {
+                "id": lesson.pk,
+                "availability": lesson.availability_for(student.pk),
+                "can_set_availability": lesson.starts_at > now and lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED,
                 "starts_at": lesson.starts_at.isoformat(),
                 "ends_at": (lesson.starts_at + duration).isoformat(),
                 "date": timezone.localdate(lesson.starts_at),
@@ -200,6 +203,25 @@ class StudentPortalAPIView(APIView):
         student = self.student(request)
         if student is None:
             return Response(status=status.HTTP_401_UNAUTHORIZED)
+        if request.query_params.get("action") == "availability":
+            class AvailabilityFields(serializers.Serializer):
+                lesson = serializers.IntegerField(min_value=1)
+                starts_at = serializers.DateTimeField()
+                availability = serializers.ChoiceField(choices=LessonAvailability.Status.choices)
+            fields = AvailabilityFields(data=request.data)
+            fields.is_valid(raise_exception=True)
+            values = fields.validated_data
+            # Lock the same lesson row as staff edits before checking membership and time.
+            lesson = Lesson.objects.select_for_update().filter(pk=values["lesson"]).first()
+            if lesson is None or not (lesson.student_id == student.pk or lesson.students.filter(pk=student.pk).exists()):
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            if values["starts_at"] != lesson.starts_at:
+                raise serializers.ValidationError("This lesson was rescheduled. Refresh and confirm the new time.")
+            if lesson.starts_at <= timezone.now() or lesson.attendance_for(student.pk) != Lesson.Attendance.SCHEDULED:
+                raise serializers.ValidationError("Availability can only be updated before a scheduled lesson starts.")
+            LessonAvailability.objects.update_or_create(lesson=lesson, student=student,
+                defaults={"starts_at": lesson.starts_at, "availability": values["availability"]})
+            return Response(status=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
         if request.query_params.get("action") == "fee-proof":
             class ProofFields(serializers.Serializer):
                 amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))

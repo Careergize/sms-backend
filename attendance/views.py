@@ -24,13 +24,13 @@ PEOPLE = {
 
 def lesson_marks(person_ids, start, end):
     lessons = Lesson.objects.filter(
-        Q(student_id__in=person_ids) | Q(students__pk__in=person_ids),
+        Q(student_id__in=person_ids) | Q(students__pk__in=person_ids) | Q(student_attendance__student_id__in=person_ids),
         starts_at__date__range=(start, end),
     ).distinct().prefetch_related("students", "student_attendance")
     marks = {}
     requested = set(person_ids)
     for lesson in lessons:
-        ids = {person.pk for person in lesson.students.all()} | {lesson.student_id}
+        ids = {person.pk for person in lesson.students.all()} | {lesson.student_id} | {mark.student_id for mark in lesson.student_attendance.all()}
         for person_id in ids & requested:
             status = lesson.attendance_for(person_id)
             if status == Lesson.Attendance.SCHEDULED:
@@ -46,9 +46,9 @@ def training_totals(people):
     now = timezone.now()
     ids = {person.pk for person in people}
     totals = {person.pk: {"planned": person.planned_classes, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0} for person in people}
-    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids)).distinct().prefetch_related("students", "student_attendance")
+    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids) | Q(student_attendance__student_id__in=ids)).distinct().prefetch_related("students", "student_attendance")
     for lesson in lessons:
-        members = ({person.pk for person in lesson.students.all()} | {lesson.student_id}) & ids
+        members = ({person.pk for person in lesson.students.all()} | {lesson.student_id} | {mark.student_id for mark in lesson.student_attendance.all()}) & ids
         for person_id in members:
             row = totals[person_id]
             attendance = lesson.attendance_for(person_id)

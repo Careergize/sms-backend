@@ -29,6 +29,12 @@ class Lesson(models.Model):
             models.UniqueConstraint(fields=("instructor", "starts_at"), name="unique_instructor_lesson_slot"),
         ]
 
+    def availability_for(self, student_id):
+        for response in self.availability_responses.all():
+            if response.student_id == student_id and response.starts_at == self.starts_at:
+                return response.availability
+        return "pending"
+
     def attendance_for(self, student_id):
         for mark in self.student_attendance.all():
             if mark.student_id == student_id:
@@ -43,3 +49,19 @@ class LessonStudentAttendance(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("lesson", "student"), name="unique_lesson_student_attendance")]
+
+
+class LessonAvailability(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Not confirmed"
+        AVAILABLE = "available", "Available"
+        UNAVAILABLE = "unavailable", "Not available"
+
+    lesson = models.ForeignKey(Lesson, related_name="availability_responses", on_delete=models.CASCADE)
+    student = models.ForeignKey(Student, related_name="lesson_availability", on_delete=models.CASCADE)
+    starts_at = models.DateTimeField()
+    availability = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("lesson", "student"), name="unique_lesson_student_availability")]

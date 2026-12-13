@@ -17,7 +17,14 @@ class LessonSerializer(serializers.ModelSerializer):
 
     def get_student_attendance(self, lesson):
         people = list(lesson.students.all()) or [lesson.student]
-        return [{"student": person.pk, "name": person.name, "attendance": lesson.attendance_for(person.pk)} for person in people]
+        return [{"student": person.pk, "name": person.name, "attendance": lesson.attendance_for(person.pk), "availability": lesson.availability_for(person.pk)} for person in people]
+
+    previous_students = serializers.SerializerMethodField()
+
+    def get_previous_students(self, lesson):
+        active = {p.pk for p in lesson.students.all()} or {lesson.student_id}
+        return [{"student": mark.student_id, "name": mark.student.name, "attendance": mark.attendance}
+                for mark in lesson.student_attendance.all() if mark.student_id not in active]
 
     learner_count = serializers.IntegerField(min_value=1, max_value=32767, required=False)
     student = serializers.PrimaryKeyRelatedField(queryset=Student.objects.all(), required=False)
@@ -86,9 +93,9 @@ class LessonSerializer(serializers.ModelSerializer):
         elif attendance is not None and (len(participants) > 1 or (self.instance and self.instance.student_attendance.exists())):
             raise serializers.ValidationError({"attendance_student": "Mark attendance for each student individually."})
         if self.instance and "students" in attrs:
-            removed = self.instance.student_attendance.exclude(student_id__in=[p.pk for p in participants]).exclude(attendance=Lesson.Attendance.SCHEDULED)
+            removed = self.instance.student_attendance.exclude(student_id__in=[p.pk for p in participants]).filter(attendance__in=[Lesson.Attendance.PRESENT, Lesson.Attendance.LATE])
             if removed.exists():
-                raise serializers.ValidationError({"students": "A student with marked attendance cannot be removed from this lesson."})
+                raise serializers.ValidationError({"students": "A student marked Present or Late cannot be removed from this lesson."})
         starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
         if attendance and attendance != Lesson.Attendance.SCHEDULED and starts_at and starts_at > timezone.now():
             raise serializers.ValidationError({"attendance": "Attendance can be marked once the lesson has started."})
@@ -135,9 +142,9 @@ class LessonSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"attendance_student": "This student is no longer in the lesson. Reload and try again."})
             LessonStudentAttendance.objects.filter(lesson=instance, student_id=marking_student).update(attendance=individual_status)
         participants = validated_data.pop("students", None)
-        if participants is not None and instance.student_attendance.exclude(student__in=participants).exclude(attendance=Lesson.Attendance.SCHEDULED).exists():
-            raise serializers.ValidationError({"students": "A student with marked attendance cannot be removed from this lesson."})
-        if validated_data.get("starts_at", instance.starts_at) > timezone.now() and instance.student_attendance.exclude(attendance=Lesson.Attendance.SCHEDULED).exists():
+        if participants is not None and instance.student_attendance.exclude(student__in=participants).filter(attendance__in=[Lesson.Attendance.PRESENT, Lesson.Attendance.LATE]).exists():
+            raise serializers.ValidationError({"students": "A student marked Present or Late cannot be removed from this lesson."})
+        if validated_data.get("starts_at", instance.starts_at) > timezone.now() and (instance.attendance != Lesson.Attendance.SCHEDULED or instance.student_attendance.exclude(attendance=Lesson.Attendance.SCHEDULED).exists()):
             raise serializers.ValidationError({"starts_at": "Clear student attendance before moving this lesson into the future."})
         if participants is not None and instance.attendance != Lesson.Attendance.SCHEDULED:
             for person in list(instance.students.all()) or [instance.student]:
@@ -152,7 +159,7 @@ class LessonSerializer(serializers.ModelSerializer):
         if participants is not None:
             result.students.set(participants)
             if result.student_attendance.exists():
-                result.student_attendance.exclude(student__in=participants).delete()
+                result.student_attendance.exclude(student__in=participants).filter(attendance=Lesson.Attendance.SCHEDULED).delete()
                 for person in participants:
                     LessonStudentAttendance.objects.get_or_create(lesson=result, student=person)
         if changed and reservation:
@@ -164,7 +171,7 @@ class LessonSerializer(serializers.ModelSerializer):
         model = Lesson
         validators = []  # Scheduling checks cover both primary and group students.
         fields = (
-            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "student_attendance", "instructor", "instructor_name", "branch",
+            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "student_attendance", "previous_students", "instructor", "instructor_name", "branch",
             "starts_at", "duration_minutes", "attendance", "vehicle_registration", "route", "learner_count",
         )
 

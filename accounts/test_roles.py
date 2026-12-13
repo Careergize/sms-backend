@@ -330,3 +330,67 @@ class StaffRoleTests(TestCase):
     def test_instructors_cannot_issue_student_keys(self):
         self.login_role("instructor")
         self.assertEqual(self.client.post(f"/api/students/{self.student.pk}/access/", {"birth_date": "2000-01-15"}, format="json").status_code, 403)
+
+    def test_student_availability_is_owned_and_rescheduling_requires_reconfirmation(self):
+        from django.core import signing
+        from accounts.views import STUDENT_SESSION_SALT, issue_student_access, student_session_stamp
+        from lessons.models import LessonAvailability
+        from rest_framework.test import APIClient
+        issue_student_access(self.student, date(2000, 1, 15))
+        token = signing.dumps([self.student.pk, student_session_stamp(self.student)], salt=STUDENT_SESSION_SALT)
+        portal = APIClient()
+        portal.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        start = (timezone.localtime() + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+        teacher = Instructor.objects.first()
+        lesson = Lesson.objects.create(student=self.student, instructor=teacher, starts_at=start)
+        lesson.students.add(self.student)
+        path = "/api/auth/student-portal/?action=availability"
+        payload = {"lesson": lesson.pk, "starts_at": start.isoformat(), "availability": "unavailable"}
+        self.assertEqual(portal.post(path, payload, format="json").status_code, 204)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.availability_for(self.student.pk), "unavailable")
+        self.assertEqual(lesson.attendance_for(self.student.pk), "scheduled")
+        self.assertEqual(portal.get("/api/auth/student-portal/").data["lessons"][0]["availability"], "unavailable")
+        self.login_role("instructor")
+        staff = self.client.get(f"/api/lessons/{lesson.pk}/")
+        self.assertEqual(staff.data["student_attendance"][0]["availability"], "unavailable")
+        moved = start + timedelta(hours=2)
+        self.assertEqual(self.client.patch(f"/api/lessons/{lesson.pk}/", {"starts_at": moved.isoformat()}, format="json").status_code, 200)
+        lesson.refresh_from_db()
+        self.assertEqual(lesson.availability_for(self.student.pk), "pending")
+        self.assertEqual(portal.post(path, payload, format="json").status_code, 400)
+        payload.update(starts_at=moved.isoformat(), availability="available")
+        self.assertEqual(portal.post(path, payload, format="json").status_code, 204)
+        self.assertEqual(LessonAvailability.objects.filter(lesson=lesson).count(), 1)
+        outsider = Student.objects.create(code="availability-other",name="Other student",branch=self.student.branch,course="manual",enrolled_on=date.today())
+        other = Lesson.objects.create(student=outsider,instructor=teacher,starts_at=moved + timedelta(hours=1))
+        payload.update(lesson=other.pk, starts_at=other.starts_at.isoformat())
+        self.assertEqual(portal.post(path, payload, format="json").status_code, 404)
+        lesson.starts_at = start - timedelta(days=3)
+        lesson.save()
+        payload.update(lesson=lesson.pk, starts_at=lesson.starts_at.isoformat())
+        self.assertEqual(portal.post(path, payload, format="json").status_code, 400)
+
+    def test_replacing_absent_student_preserves_history_and_balance(self):
+        from attendance.views import training_totals
+        from lessons.models import LessonStudentAttendance
+        self.login_role("instructor")
+        replacement = Student.objects.create(code="slot-replacement",name="Replacement student",branch=self.student.branch,course="manual",enrolled_on=date.today(),planned_classes=20)
+        self.student.planned_classes=20
+        self.student.save()
+        start=(timezone.localtime()-timedelta(days=1)).replace(minute=0,second=0,microsecond=0)
+        lesson=Lesson.objects.create(student=self.student,instructor=Instructor.objects.first(),starts_at=start)
+        lesson.students.add(self.student)
+        path=f"/api/lessons/{lesson.pk}/"
+        self.assertEqual(self.client.patch(path,{"attendance_student":self.student.pk,"attendance":"absent"},format="json").status_code,200)
+        response=self.client.patch(path,{"students":[replacement.pk]},format="json")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response.data["students"],[replacement.pk])
+        self.assertEqual(response.data["previous_students"][0]["attendance"],"absent")
+        self.assertTrue(LessonStudentAttendance.objects.filter(lesson=lesson,student=self.student,attendance="absent").exists())
+        self.assertEqual(self.client.patch(path,{"attendance_student":replacement.pk,"attendance":"present"},format="json").status_code,200)
+        totals=training_totals([self.student,replacement])
+        self.assertEqual(totals[self.student.pk]["absent"],1)
+        self.assertEqual(totals[self.student.pk]["remaining"],20)
+        self.assertEqual(totals[replacement.pk]["completed"],1)
+        self.assertEqual(totals[replacement.pk]["remaining"],19)
