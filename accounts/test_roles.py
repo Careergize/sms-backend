@@ -304,3 +304,29 @@ class StaffRoleTests(TestCase):
         denied = self.client.patch(f"/api/lessons/{future.pk}/", {"attendance_student": people[0].pk, "attendance": "present"}, format="json")
         self.assertEqual(denied.status_code, 400)
         self.assertFalse(future.student_attendance.exists())
+
+    def test_manual_student_can_receive_access_code_without_registration(self):
+        from accounts.views import access_code_digest
+        self.login_role("reception")
+        self.assertIsNone(self.student.registration_id)
+        path = f"/api/students/{self.student.pk}/access/"
+        response = self.client.post(path, {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.student.refresh_from_db()
+        self.assertIsNone(self.student.access_code_digest)
+        response = self.client.post(path, {"birth_date": "2000-01-15"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        code = response.data["access_code"]
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.birth_date, date(2000, 1, 15))
+        self.assertEqual(self.student.access_code_digest, access_code_digest(code))
+        self.assertNotIn("access_code", self.client.get(f"/api/students/{self.student.pk}/").data)
+        self.assertEqual(self.client.post(path, {"birth_date": "2001-01-15"}, format="json").status_code, 400)
+        renewed = self.client.post(path, {}, format="json")
+        self.assertEqual(renewed.status_code, 200)
+        self.assertNotEqual(renewed.data["access_code"], code)
+
+    def test_instructors_cannot_issue_student_keys(self):
+        self.login_role("instructor")
+        self.assertEqual(self.client.post(f"/api/students/{self.student.pk}/access/", {"birth_date": "2000-01-15"}, format="json").status_code, 403)

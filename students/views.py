@@ -44,3 +44,31 @@ class StudentDetailAPIView(DetailAPIView):
         except IntegrityError:
             return Response({"detail": "The student has linked records."}, status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StudentAccessAPIView(APIView):
+    @transaction.atomic
+    def post(self, request, identifier):
+        from accounts.views import issue_student_access
+        from django.utils import timezone
+        from rest_framework import serializers
+
+        class AccessDetails(serializers.Serializer):
+            birth_date = serializers.DateField(required=False)
+
+            def validate_birth_date(self, value):
+                if value > timezone.localdate():
+                    raise serializers.ValidationError("Date of birth cannot be in the future.")
+                return value
+
+        details = AccessDetails(data=request.data)
+        details.is_valid(raise_exception=True)
+        student = get_object_or_404(Student.objects.select_for_update(), pk=identifier)
+        supplied = details.validated_data.get("birth_date")
+        if supplied and student.birth_date and supplied != student.birth_date:
+            raise serializers.ValidationError({"birth_date": "The date of birth does not match the student record."})
+        birth_date = student.birth_date or supplied
+        if not birth_date:
+            raise serializers.ValidationError({"birth_date": "Enter the student's date of birth to issue a login code."})
+        return Response({"id": student.pk, "access_code": issue_student_access(student, birth_date),
+            "name": student.name, "phone": student.phone}, headers={"Cache-Control": "no-store"})
