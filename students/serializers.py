@@ -31,6 +31,7 @@ class StudentSerializer(serializers.ModelSerializer):
         fields = (
             "id", "code", "registration", "name", "branch", "course", "status",
             "payment", "enrolled_on", "phone", "guardian_name", "guardian_phone",
+            "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship",
             "parivahan_application_number", "birth_date",
             "instructor", "total_fee", "amount_paid", "planned_classes",
         )

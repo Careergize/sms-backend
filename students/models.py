@@ -40,6 +40,9 @@ class Student(models.Model):
     access_code_digest = models.CharField(max_length=64, unique=True, null=True, blank=True)
     guardian_name = models.CharField(max_length=120, blank=True)
     guardian_phone = models.CharField(max_length=32, blank=True)
+    emergency_contact_name = models.CharField(max_length=120, blank=True)
+    emergency_contact_phone = models.CharField(max_length=32, blank=True)
+    emergency_contact_relationship = models.CharField(max_length=60, blank=True)
     instructor = models.ForeignKey(
         Instructor, on_delete=models.SET_NULL, related_name="assigned_students", null=True, blank=True,
     )

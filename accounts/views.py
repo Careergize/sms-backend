@@ -47,6 +47,11 @@ def student_session_stamp(student):
 
 
 class StudentProfileSerializer(serializers.Serializer):
+    guardian_name = serializers.CharField(max_length=120, allow_blank=True, required=False)
+    guardian_phone = serializers.RegexField(r"\A[+0-9][0-9 ().-]*\Z", max_length=32, allow_blank=True, required=False)
+    emergency_contact_name = serializers.CharField(max_length=120, allow_blank=True, required=False)
+    emergency_contact_phone = serializers.RegexField(r"\A[+0-9][0-9 ().-]*\Z", max_length=32, allow_blank=True, required=False)
+    emergency_contact_relationship = serializers.CharField(max_length=60, allow_blank=True, required=False)
     name = serializers.CharField(max_length=120)
     phone = serializers.RegexField(r"\A[+0-9][0-9 ().-]*\Z", max_length=32, allow_blank=True)
     email = serializers.EmailField(max_length=254, allow_blank=True, required=False)
@@ -158,6 +163,16 @@ class StudentPortalAPIView(APIView):
             "email": student.email,
             "address": student.address,
             "birth_date": student.birth_date,
+            "student_code": student.code,
+            "enrolled_on": student.enrolled_on,
+            "training_status": student.get_status_display(),
+            "planned_classes": student.planned_classes,
+            "assigned_instructor": student.instructor.name if student.instructor else None,
+            "guardian_name": student.guardian_name,
+            "guardian_phone": student.guardian_phone,
+            "emergency_contact_name": student.emergency_contact_name,
+            "emergency_contact_phone": student.emergency_contact_phone,
+            "emergency_contact_relationship": student.emergency_contact_relationship,
             "branch": student.branch.name,
             "course": student.get_course_display(),
             "summary": summary,

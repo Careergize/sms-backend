@@ -394,3 +394,32 @@ class StaffRoleTests(TestCase):
         self.assertEqual(totals[self.student.pk]["remaining"],20)
         self.assertEqual(totals[replacement.pk]["completed"],1)
         self.assertEqual(totals[replacement.pk]["remaining"],19)
+
+    def test_student_profile_saves_emergency_contacts_and_exposes_enrolment_details(self):
+        from django.core import signing
+        from accounts.views import STUDENT_SESSION_SALT, issue_student_access, student_session_stamp
+        from rest_framework.test import APIClient
+        issue_student_access(self.student,date(2000,1,15))
+        token=signing.dumps([self.student.pk,student_session_stamp(self.student)],salt=STUDENT_SESSION_SALT)
+        portal=APIClient()
+        portal.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        payload={"name":self.student.name,"phone":"9000000000","emergency_contact_name":"Family contact",
+            "emergency_contact_phone":"+91 9000000001","emergency_contact_relationship":"Sibling",
+            "guardian_name":"Guardian","guardian_phone":"9000000002","birth_date":"1990-01-01"}
+        response=portal.patch("/api/auth/student-portal/",payload,format="json")
+        self.assertEqual(response.status_code,204,response.data)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.emergency_contact_name,"Family contact")
+        self.assertEqual(self.student.emergency_contact_phone,"+91 9000000001")
+        self.assertEqual(self.student.emergency_contact_relationship,"Sibling")
+        self.assertEqual(self.student.guardian_phone,"9000000002")
+        self.assertEqual(self.student.birth_date,date(2000,1,15))
+        profile=portal.get("/api/auth/student-portal/").data
+        self.assertEqual(profile["emergency_contact_name"],"Family contact")
+        self.assertEqual(profile["student_code"],self.student.code)
+        self.assertIn("enrolled_on",profile)
+        self.assertIn("planned_classes",profile)
+        payload["emergency_contact_phone"]="not a phone"
+        self.assertEqual(portal.patch("/api/auth/student-portal/",payload,format="json").status_code,400)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.emergency_contact_phone,"+91 9000000001")
