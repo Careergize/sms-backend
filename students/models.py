@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 
 from branches.models import Branch
 from instructors.models import Instructor
@@ -51,6 +52,20 @@ class Student(models.Model):
 
     class Meta:
         ordering = ("code",)
+
+
+class StudentMessage(models.Model):
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="staff_messages")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    sender_name = models.CharField(max_length=150)
+    sender_role = models.CharField(max_length=16)
+    title = models.CharField(max_length=120)
+    body = models.TextField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
 
 
 class FeePaymentProof(models.Model):

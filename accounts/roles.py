@@ -22,6 +22,8 @@ class StaffRolePermission(BasePermission):
             return True
         if role == "manager":
             return True
+        if path == "/api/students/messages/":
+            return request.method in ("GET", "POST", "HEAD", "OPTIONS")
         finance = path.startswith(("/api/reports/", "/api/operations/", "/api/assistant/", "/api/students/fee-proofs/",
                                    "/api/vehicles/fuel/", "/api/vehicles/maintenance/")) or "/finance/" in path
         if finance:

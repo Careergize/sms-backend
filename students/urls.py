@@ -1,10 +1,12 @@
 from django.urls import path, re_path
+from .messages import StudentMessageCollectionAPIView
 
 from .licences import LicenceDownloadAPIView, LicenceRecordAPIView, LicenceRegisterAPIView
 
 from .views import StudentAccessAPIView, FeeProofDownloadAPIView, StudentCollectionAPIView, StudentDetailAPIView
 
 urlpatterns = [
+    path("messages/", StudentMessageCollectionAPIView.as_view()),
     path("fee-proofs/<int:identifier>/", FeeProofDownloadAPIView.as_view()),
     path("", StudentCollectionAPIView.as_view()),
     path("licences/", LicenceRegisterAPIView.as_view()),

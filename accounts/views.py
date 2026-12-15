@@ -17,7 +17,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from lessons.models import Lesson, LessonAvailability
 from students.licences import document_response, licence_data, licence_students, validate_document
-from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student
+from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student, StudentMessage
 from .roles import staff_role
 
 
@@ -174,6 +174,7 @@ class StudentPortalAPIView(APIView):
             "emergency_contact_phone": student.emergency_contact_phone,
             "emergency_contact_relationship": student.emergency_contact_relationship,
             "branch": student.branch.name,
+            "messages": list(student.staff_messages.filter(read_at__isnull=True).values("id", "title", "body", "sender_name", "sender_role", "created_at")[:100]),
             "course": student.get_course_display(),
             "summary": summary,
             "licence": licence,
@@ -218,6 +219,17 @@ class StudentPortalAPIView(APIView):
         student = self.student(request)
         if student is None:
             return Response(status=status.HTTP_401_UNAUTHORIZED)
+        if request.query_params.get("action") == "message-read":
+            class MessageReadFields(serializers.Serializer):
+                message = serializers.IntegerField(min_value=1)
+            fields = MessageReadFields(data=request.data)
+            fields.is_valid(raise_exception=True)
+            message = student.staff_messages.filter(pk=fields.validated_data["message"]).first()
+            if message is None:
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            if message.read_at is None:
+                StudentMessage.objects.filter(pk=message.pk, student=student, read_at__isnull=True).update(read_at=timezone.now())
+            return Response(status=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
         if request.query_params.get("action") == "availability":
             class AvailabilityFields(serializers.Serializer):
                 lesson = serializers.IntegerField(min_value=1)
