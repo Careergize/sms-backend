@@ -1,0 +1,123 @@
+from django.contrib.auth import get_user_model, password_validation
+from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers, status
+from rest_framework.authtoken.models import Token
+from rest_framework.permissions import BasePermission
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .roles import staff_role
+
+User = get_user_model()
+ROLES = {"instructor": "Instructor", "reception": "Reception"}
+
+
+class ManageStaffPermission(BasePermission):
+    def has_permission(self, request, view):
+        return staff_role(request.user) == "manager"
+
+
+def managed_users():
+    return User.objects.filter(is_staff=True, is_superuser=False, groups__name__in=ROLES.values()).exclude(
+        groups__name="Manager"
+    ).distinct().prefetch_related("groups").order_by("username")
+
+
+class StaffUserSerializer(serializers.ModelSerializer):
+    is_active = serializers.BooleanField(required=False, default=True)
+    role = serializers.ChoiceField(choices=tuple(ROLES), write_only=True, required=True)
+    staff_role = serializers.SerializerMethodField()
+    password = serializers.CharField(write_only=True, required=False, trim_whitespace=False, max_length=128)
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "first_name", "last_name", "email", "is_active", "role", "staff_role", "password", "last_login", "date_joined")
+        read_only_fields = ("id", "last_login", "date_joined")
+
+    def get_staff_role(self, user):
+        names = {group.name for group in user.groups.all()}
+        return next((key for key, label in ROLES.items() if label in names), None)
+
+    def validate(self, values):
+        unknown = set(self.initial_data) - {"username", "first_name", "last_name", "email", "is_active", "role", "password"}
+        if unknown:
+            raise serializers.ValidationError("Only username, name, email, status, role, and password can be changed.")
+        if not self.instance and "password" not in values:
+            raise serializers.ValidationError({"password": "Set a password for the new user."})
+        if "password" in values:
+            candidate = User(**{key: values.get(key, getattr(self.instance, key, "")) for key in ("username", "first_name", "last_name", "email")})
+            try:
+                password_validation.validate_password(values["password"], candidate, password_validators=[
+                    password_validation.UserAttributeSimilarityValidator(), password_validation.MinimumLengthValidator(8),
+                    password_validation.CommonPasswordValidator(), password_validation.NumericPasswordValidator(),
+                ])
+            except DjangoValidationError as error:
+                raise serializers.ValidationError({"password": error.messages})
+        return values
+
+    def create(self, values):
+        role = values.pop("role")
+        password = values.pop("password")
+        user = User.objects.create_user(password=password, is_staff=True, is_superuser=False, **values)
+        user.groups.set([Group.objects.get_or_create(name=ROLES[role])[0]])
+        return user
+
+    def update(self, user, values):
+        role = values.pop("role", None)
+        password = values.pop("password", None)
+        for key, value in values.items():
+            setattr(user, key, value)
+        if password is not None:
+            user.set_password(password)
+        user.save()
+        if role:
+            user.groups.set([Group.objects.get_or_create(name=ROLES[role])[0]])
+        # Revoke old credentials after every account edit, including role/status changes.
+        Token.objects.filter(user=user).delete()
+        return user
+
+
+class StaffUserCollectionAPIView(APIView):
+    permission_classes = [ManageStaffPermission]
+
+    def get(self, request):
+        return Response(StaffUserSerializer(managed_users(), many=True).data, headers={"Cache-Control": "no-store"})
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = StaffUserSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers={"Cache-Control": "no-store"})
+
+
+class StaffUserDetailAPIView(APIView):
+    permission_classes = [ManageStaffPermission]
+
+    def get_user(self, request, identifier, lock=False):
+        queryset = managed_users().exclude(pk=request.user.pk)
+        # Lock the base User row rather than the DISTINCT/group join queryset.
+        user = get_object_or_404(queryset, pk=identifier)
+        if lock:
+            user = User.objects.select_for_update().get(pk=user.pk)
+            if user.is_superuser or not managed_users().filter(pk=user.pk).exists():
+                raise serializers.ValidationError("This account can no longer be managed here.")
+        return user
+
+    def get(self, request, identifier):
+        return Response(StaffUserSerializer(self.get_user(request, identifier)).data, headers={"Cache-Control": "no-store"})
+
+    @transaction.atomic
+    def patch(self, request, identifier):
+        serializer = StaffUserSerializer(self.get_user(request, identifier, lock=True), data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, headers={"Cache-Control": "no-store"})
+
+    @transaction.atomic
+    def delete(self, request, identifier):
+        self.get_user(request, identifier, lock=True).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
