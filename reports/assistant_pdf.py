@@ -1,14 +1,19 @@
 from io import BytesIO
+from datetime import timedelta
 from xml.sax.saxutils import escape
 
 from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 from rest_framework import serializers
+from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from .models import SavedAssistantReport
 
 NAVY = colors.HexColor("#102643")
 BLUE = colors.HexColor("#2457A6")
@@ -93,14 +98,41 @@ def report_pdf(report):
     return output
 
 
+def pdf_response(payload):
+    response = FileResponse(
+        report_pdf(payload), as_attachment=True,
+        filename="sms-assistant-report.pdf", content_type="application/pdf",
+    )
+    response["Cache-Control"] = "no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+class AssistantSavedReportAPIView(APIView):
+    def post(self, request):
+        serializer = AssistantReportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        now = timezone.now()
+        SavedAssistantReport.objects.filter(expires_at__lte=now).delete()
+        report = SavedAssistantReport.objects.create(
+            owner=request.user, payload=serializer.validated_data,
+            expires_at=now + timedelta(hours=24),
+        )
+        response = Response({"id": report.pk.hex}, status=201)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class AssistantSavedPdfAPIView(APIView):
+    def get(self, request, identifier):
+        report = get_object_or_404(
+            SavedAssistantReport, pk=identifier, owner=request.user, expires_at__gt=timezone.now(),
+        )
+        return pdf_response(report.payload)
+
+
 class AssistantPdfAPIView(APIView):
     def post(self, request):
         serializer = AssistantReportSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        response = FileResponse(
-            report_pdf(serializer.validated_data), as_attachment=True,
-            filename="sms-assistant-report.pdf", content_type="application/pdf",
-        )
-        response["Cache-Control"] = "no-store"
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
+        return pdf_response(serializer.validated_data)
