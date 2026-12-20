@@ -35,7 +35,7 @@ class LicenceRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = LicenceRecord
         exclude = ("id", "student")
-        read_only_fields = ("updated_at",)
+        read_only_fields = ("updated_at", "awareness_completed_on")
 
     def validate(self, attrs):
         issue = attrs.get("ll_issue_date", getattr(self.instance, "ll_issue_date", None))

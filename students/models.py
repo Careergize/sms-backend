@@ -103,6 +103,7 @@ class LicenceRecord(models.Model):
     ll_number = models.CharField(max_length=64, blank=True)
     ll_issue_date = models.DateField(null=True, blank=True)
     ll_expiry_date = models.DateField(null=True, blank=True)
+    awareness_completed_on = models.DateField(null=True, blank=True)
     practice_status = models.CharField(max_length=16, choices=Practice, default=Practice.NOT_STARTED)
     practice_completed_on = models.DateField(null=True, blank=True)
     instructor_approved = models.BooleanField(default=False)
