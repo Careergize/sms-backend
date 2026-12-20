@@ -7,7 +7,7 @@ from rest_framework import serializers
 
 from .serializers import registration_birth_date
 from .models import Enquiry
-from .views import RegistrationApprovalAPIView, RegistrationAccessAPIView
+from .views import RegistrationApprovalAPIView, RegistrationAccessAPIView, RegistrationRejectionAPIView
 from branches.models import Branch
 from students.models import Student
 from students.serializers import StudentSerializer
@@ -61,3 +61,53 @@ class RegistrationBirthDateTests(SimpleTestCase):
         for value in ("invalid", "2020-07-26"):
             with self.subTest(value=value), self.assertRaises(serializers.ValidationError):
                 registration_birth_date(f"Student registration request\nDate of birth: {value}")
+
+
+class RegistrationRejectionTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="reviewer", is_staff=True, is_superuser=True)
+        self.enquiry = Enquiry.objects.create(name="Applicant", phone="1234567890",
+            message="Student registration request\nDate of birth: 1994-07-26")
+        self.factory = APIRequestFactory()
+
+    def reject(self, data, authenticated=True):
+        request = self.factory.post(f"/api/enquiries/{self.enquiry.pk}/reject/", data)
+        if authenticated:
+            force_authenticate(request, user=self.user)
+        return RegistrationRejectionAPIView.as_view()(request, identifier=self.enquiry.pk)
+
+    def test_rejection_requires_nonempty_bounded_reason(self):
+        for data in ({}, {"reason": "   "}, {"reason": "x" * 1001}):
+            self.assertEqual(self.reject(data).status_code, 400)
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, "new")
+
+    def test_rejection_saves_reason_without_creating_student_and_cannot_be_approved(self):
+        response = self.reject({"reason": "  Duplicate registration  "})
+        self.assertEqual(response.status_code, 200)
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, "rejected")
+        self.assertEqual(self.enquiry.rejection_reason, "Duplicate registration")
+        self.assertFalse(Student.objects.filter(registration=self.enquiry).exists())
+        self.assertEqual(self.reject({"reason": "Changed"}).status_code, 409)
+        branch = Branch.objects.create(code="VCH", name="Vanchiyoor")
+        request = self.factory.post("/", {"branch": branch.pk, "course": "manual"})
+        force_authenticate(request, user=self.user)
+        self.assertEqual(RegistrationApprovalAPIView.as_view()(request, identifier=self.enquiry.pk).status_code, 409)
+
+    def test_only_pending_registrations_can_be_rejected(self):
+        for status, message in (("closed", self.enquiry.message), ("new", "General enquiry")):
+            self.enquiry.status, self.enquiry.message = status, message
+            self.enquiry.save()
+            self.assertEqual(self.reject({"reason": "Duplicate"}).status_code, 409)
+
+    def test_rejection_requires_staff_permission(self):
+        self.assertIn(self.reject({"reason": "Duplicate"}, authenticated=False).status_code, (401, 403))
+        self.user.is_superuser = self.user.is_staff = False
+        self.user.save()
+        self.assertEqual(self.reject({"reason": "Duplicate"}).status_code, 403)
+
+    def test_generic_status_update_cannot_bypass_review(self):
+        from .serializers import EnquirySerializer
+        serializer = EnquirySerializer(self.enquiry, data={"status": "rejected"}, partial=True)
+        self.assertFalse(serializer.is_valid())

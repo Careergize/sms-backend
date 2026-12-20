@@ -76,6 +76,23 @@ class RegistrationApprovalAPIView(CollectionAPIView):
                         status=status.HTTP_201_CREATED, headers={"Cache-Control": "no-store"})
 
 
+class RegistrationRejectionAPIView(APIView):
+    permission_classes = [StaffRolePermission]
+
+    @transaction.atomic
+    def post(self, request, identifier):
+        fields = serializers.Serializer(data=request.data)
+        fields.fields["reason"] = serializers.CharField(max_length=1000, allow_blank=False, trim_whitespace=True)
+        fields.is_valid(raise_exception=True)
+        pending = Enquiry.objects.filter(
+            pk=identifier, status__in=[Enquiry.Status.NEW, Enquiry.Status.CONTACTED],
+            message__startswith="Student registration request\n",
+        )
+        if not pending.update(status=Enquiry.Status.REJECTED, rejection_reason=fields.validated_data["reason"]):
+            return Response({"detail": "This registration is no longer pending."}, status=status.HTTP_409_CONFLICT)
+        return Response(EnquirySerializer(Enquiry.objects.get(pk=identifier)).data)
+
+
 class RegistrationAccessAPIView(APIView):
     permission_classes = [StaffRolePermission]
 

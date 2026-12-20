@@ -6,6 +6,7 @@ class Enquiry(models.Model):
         NEW = "new", "New"
         CONTACTED = "contacted", "Contacted"
         CLOSED = "closed", "Closed"
+        REJECTED = "rejected", "Rejected"
 
     name = models.CharField(max_length=120)
     phone = models.CharField(max_length=32)
@@ -13,6 +14,7 @@ class Enquiry(models.Model):
     programme = models.CharField(max_length=160, default="General enquiry")
     message = models.TextField(max_length=2000, blank=True)
     status = models.CharField(max_length=12, choices=Status, default=Status.NEW)
+    rejection_reason = models.TextField(max_length=1000, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

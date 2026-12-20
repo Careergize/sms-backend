@@ -7,12 +7,20 @@ from .models import Enquiry
 
 
 class EnquirySerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        if "status" in attrs and attrs["status"] != getattr(self.instance, "status", None):
+            message = attrs.get("message", getattr(self.instance, "message", ""))
+            if message.startswith("Student registration request\n") or attrs["status"] == Enquiry.Status.REJECTED:
+                raise serializers.ValidationError("Use the registration approval or rejection action to review registrations.")
+        return attrs
+
     class Meta:
         model = Enquiry
         fields = (
             "id", "name", "phone", "email", "programme", "message",
-            "status", "created_at",
+            "status", "created_at", "rejection_reason",
         )
+        read_only_fields = ("rejection_reason",)
 
 
 class EnquiryFilters(serializers.Serializer):
