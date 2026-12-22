@@ -103,8 +103,8 @@ def licence_students():
 def student_row(student):
     return {
         "id": student.pk, "name": student.name, "code": student.code, "phone": student.phone,
-        "branch": student.branch.name, "branch_code": student.branch_id, "course": student.course,
-        "course_label": student.get_course_display(), "enrolled_on": student.enrolled_on,
+        "branch": student.branch.name, "branch_code": student.branch_id, "course": student.course, "courses": student.course_codes,
+        "course_label": student.course_names, "enrolled_on": student.enrolled_on,
         "instructor": student.instructor.name if student.instructor else None, **licence_data(student),
     }
 
@@ -150,7 +150,7 @@ class LicenceRegisterAPIView(APIView):
         selected = [
             row for row in rows
             if (not filters.get("branch") or row["branch_code"] == filters["branch"])
-            and (not filters.get("course") or row["course"] == filters["course"]) and matches(row, filters)
+            and (not filters.get("course") or filters["course"] in row["courses"]) and matches(row, filters)
         ]
         if extension:
             return export_register(selected, extension)

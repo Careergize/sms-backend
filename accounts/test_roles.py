@@ -54,7 +54,7 @@ class StaffRoleTests(TestCase):
         self.login_role("instructor")
         for path in ("/api/vehicles/", "/api/lessons/", "/api/students/", "/api/instructors/"):
             self.assertEqual(self.client.get(path).status_code, 200, path)
-        self.assertEqual(set(self.client.get("/api/students/").data[0]), {"id", "code", "name", "branch", "course", "status"})
+        self.assertEqual(set(self.client.get("/api/students/").data[0]), {"id", "code", "name", "branch", "course", "courses", "status"})
         self.assertNotIn("licence_number", self.client.get("/api/instructors/").data[0])
         for path in ("/api/enquiries/", "/api/reports/", "/api/students/licences/", f"/api/students/{self.student.pk}/", "/api/vehicles/fuel/"):
             self.assertEqual(self.client.get(path).status_code, 403, path)

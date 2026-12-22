@@ -175,7 +175,8 @@ class StudentPortalAPIView(APIView):
             "emergency_contact_relationship": student.emergency_contact_relationship,
             "branch": student.branch.name,
             "messages": list(student.staff_messages.filter(read_at__isnull=True).values("id", "title", "body", "sender_name", "sender_role", "created_at")[:100]),
-            "course": student.get_course_display(),
+            "course": student.course_names,
+            "courses": student.course_codes,
             "summary": summary,
             "licence": licence,
             "instructors": [{

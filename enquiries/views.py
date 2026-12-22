@@ -14,6 +14,7 @@ from accounts.views import issue_student_access
 from branches.models import Branch
 from students.models import Student
 from students.codes import registration_student_code
+from students.courses import assign_courses
 
 from .models import Enquiry
 from .serializers import EnquiryFilters, EnquirySerializer, PublicEnquirySerializer, registration_birth_date
@@ -54,8 +55,10 @@ class RegistrationApprovalAPIView(CollectionAPIView):
         fields.fields["branch"] = serializers.SlugRelatedField(
             slug_field="code", queryset=Branch.objects.filter(is_active=True),
         )
-        fields.fields["course"] = serializers.ChoiceField(choices=Student.Course.choices)
+        fields.fields["course"] = serializers.ChoiceField(choices=Student.Course.choices, required=False)
+        fields.fields["courses"] = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=4)
         fields.is_valid(raise_exception=True)
+        assign_courses(fields.validated_data)
         pending = Enquiry.objects.filter(
             pk=identifier, status__in=[Enquiry.Status.NEW, Enquiry.Status.CONTACTED],
             message__startswith="Student registration request\n",

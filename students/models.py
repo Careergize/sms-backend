@@ -29,6 +29,7 @@ class Student(models.Model):
     name = models.CharField(max_length=120)
     branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name="students")
     course = models.CharField(max_length=16, choices=Course)
+    courses = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=16, choices=Status, default=Status.ENROLLED)
     payment = models.CharField(max_length=8, choices=Payment, default=Payment.UNPAID)
     enrolled_on = models.DateField()
@@ -52,6 +53,15 @@ class Student(models.Model):
 
     class Meta:
         ordering = ("code",)
+
+    @property
+    def course_codes(self):
+        return self.courses or [self.course]
+
+    @property
+    def course_names(self):
+        labels = dict(self.Course.choices)
+        return ", ".join(labels[code] for code in self.course_codes)
 
 
 class StudentMessage(models.Model):

@@ -7,6 +7,7 @@ from common.serializers import BranchFilterSerializer
 from lessons.serializers import LessonSerializer
 
 from .models import Student
+from .courses import assign_courses
 
 
 class StudentSerializer(serializers.ModelSerializer):
@@ -19,17 +20,19 @@ class StudentSerializer(serializers.ModelSerializer):
             for name in ("total_fee", "amount_paid", "payment", "pending_amount", "payment_proofs"):
                 fields.pop(name, None)
         if role == "instructor":
-            fields = {name: field for name, field in fields.items() if name in ("id", "code", "name", "branch", "course", "status")}
+            fields = {name: field for name, field in fields.items() if name in ("id", "code", "name", "branch", "course", "courses", "status")}
         return fields
 
     planned_classes = serializers.IntegerField(min_value=1, max_value=32767, required=False, allow_null=True)
+    course = serializers.ChoiceField(choices=Student.Course.choices, required=False)
+    courses = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=4)
     total_fee = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
     amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
 
     class Meta:
         model = Student
         fields = (
-            "id", "code", "registration", "name", "branch", "course", "status",
+            "id", "code", "registration", "name", "branch", "course", "courses", "status",
             "payment", "enrolled_on", "phone", "guardian_name", "guardian_phone",
             "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship",
             "parivahan_application_number", "birth_date",
@@ -38,6 +41,7 @@ class StudentSerializer(serializers.ModelSerializer):
         read_only_fields = ("registration", "birth_date")
 
     def validate(self, attrs):
+        assign_courses(attrs, self.instance)
         fee = attrs.get("total_fee", getattr(self.instance, "total_fee", None))
         paid = attrs.get("amount_paid", getattr(self.instance, "amount_paid", None))
         if (fee is None) != (paid is None):
@@ -47,6 +51,11 @@ class StudentSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"amount_paid": "The amount paid cannot exceed the total fee."})
             attrs["payment"] = Student.Payment.PAID if paid == fee else Student.Payment.UNPAID
         return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["courses"] = instance.course_codes
+        return data
 
 
 class StudentDetailSerializer(StudentSerializer):
