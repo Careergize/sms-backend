@@ -6,7 +6,7 @@ from rest_framework import serializers
 from common.serializers import BranchFilterSerializer
 from lessons.serializers import LessonSerializer
 
-from .models import Student
+from .models import Student, FeePaymentProof
 from .courses import assign_courses
 
 
@@ -89,3 +89,28 @@ class StudentDetailSerializer(StudentSerializer):
 class StudentFilters(BranchFilterSerializer):
     payment = serializers.ChoiceField(choices=Student.Payment.choices, required=False)
     status = serializers.ChoiceField(choices=Student.Status.choices, required=False)
+
+
+class FeePaymentProofEditSerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False)
+    payment_method = serializers.ChoiceField(choices=("office", "online"), write_only=True, required=False)
+
+    def validate(self, attrs):
+        method = attrs.pop("payment_method", None)
+        if method:
+            prefix = "[Office payment] "
+            reference = attrs.get("reference", self.instance.reference)
+            if reference.startswith(prefix):
+                reference = reference[len(prefix):]
+            reference = (prefix if method == "office" else "") + reference.strip()
+            if len(reference) > 100:
+                raise serializers.ValidationError({"reference": "The receipt or transaction reference is too long for this payment method."})
+            attrs["reference"] = reference
+        if not attrs:
+            raise serializers.ValidationError("Enter the payment details to update.")
+        return attrs
+
+    class Meta:
+        model = FeePaymentProof
+        fields = ("id", "amount", "reference", "payment_method")
+        read_only_fields = ("id",)

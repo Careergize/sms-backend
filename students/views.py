@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from common.views import CollectionAPIView, DetailAPIView
 
 from .models import Student
-from .serializers import StudentDetailSerializer, StudentFilters, StudentSerializer
+from .serializers import StudentDetailSerializer, StudentFilters, StudentSerializer, FeePaymentProofEditSerializer
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from io import BytesIO
@@ -14,6 +14,14 @@ from .licences import attachment
 
 
 class FeeProofDownloadAPIView(APIView):
+    @transaction.atomic
+    def patch(self, request, identifier):
+        proof = get_object_or_404(FeePaymentProof.objects.select_for_update(), pk=identifier)
+        serializer = FeePaymentProofEditSerializer(proof, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, headers={"Cache-Control": "no-store"})
+
     def get(self, request, identifier):
         proof = get_object_or_404(FeePaymentProof, pk=identifier)
         response = attachment(BytesIO(proof.data), proof.name, proof.content_type)
