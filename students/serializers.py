@@ -1,5 +1,6 @@
 from django.db.models import Q
 from decimal import Decimal
+from django.utils import timezone
 
 from rest_framework import serializers
 
@@ -25,7 +26,8 @@ class StudentSerializer(serializers.ModelSerializer):
 
     planned_classes = serializers.IntegerField(min_value=1, max_value=32767, required=False, allow_null=True)
     course = serializers.ChoiceField(choices=Student.Course.choices, required=False)
-    courses = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=4)
+    courses = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=len(Student.Course.values))
+    birth_date = serializers.DateField(required=False, allow_null=True)
     total_fee = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
     amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(0), required=False, allow_null=True)
 
@@ -38,10 +40,17 @@ class StudentSerializer(serializers.ModelSerializer):
             "parivahan_application_number", "birth_date",
             "instructor", "total_fee", "amount_paid", "planned_classes",
         )
-        read_only_fields = ("registration", "birth_date")
+        read_only_fields = ("registration",)
+
+    def validate_birth_date(self, value):
+        if value and value > timezone.localdate():
+            raise serializers.ValidationError("Date of birth cannot be in the future.")
+        return value
 
     def validate(self, attrs):
         assign_courses(attrs, self.instance)
+        if "planned_classes" in attrs and self.instance and (self.instance.course_plans or len(self.instance.course_codes) > 1):
+            raise serializers.ValidationError({"planned_classes": "Edit course plans in Attendance."})
         fee = attrs.get("total_fee", getattr(self.instance, "total_fee", None))
         paid = attrs.get("amount_paid", getattr(self.instance, "amount_paid", None))
         if (fee is None) != (paid is None):

@@ -61,7 +61,10 @@ def save_reservation(values, instance=None, reason="", new_student=None, lesson_
         for person in participants:
             if person.branch_id != vehicle.branch_id:
                 raise ValidationError({"vehicle": "All students must belong to the vehicle branch."})
-            if not any(vehicle.kind == course or (course == "refresher" and vehicle.kind != Vehicle.Kind.TWO_WHEELER) for course in person.course_codes):
+            if not any(vehicle.kind == course
+                       or (vehicle.kind == Vehicle.Kind.TWO_WHEELER and course in {"two-wheeler-gear", "two-wheeler-auto"})
+                       or (course == "refresher" and vehicle.kind != Vehicle.Kind.TWO_WHEELER)
+                       for course in person.course_codes):
                 raise ValidationError({"vehicle": "Select a vehicle that matches every selected student's course."})
         values.update(
             lesson=lesson, starts_at=lesson.starts_at,

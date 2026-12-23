@@ -45,22 +45,44 @@ def lesson_marks(person_ids, start, end):
 def training_totals(people):
     now = timezone.now()
     ids = {person.pk for person in people}
-    totals = {person.pk: {"planned": person.planned_classes, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0} for person in people}
-    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids) | Q(student_attendance__student_id__in=ids)).distinct().prefetch_related("students", "student_attendance")
+    def blank(planned):
+        return {"planned": planned, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0}
+
+    totals = {}
+    for person in people:
+        plans = {code: person.course_plans.get(code) for code in person.course_codes}
+        if len(plans) == 1 and not person.course_plans:
+            plans[person.course] = person.planned_classes
+        total = sum(plans.values()) if all(value is not None for value in plans.values()) else person.planned_classes if not person.course_plans else None
+        totals[person.pk] = {**blank(total), "courses": [
+            {"course": code, "label": dict(Student.Course.choices)[code], **blank(value)} for code, value in plans.items()
+        ], "unassigned": blank(None)}
+    lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids) | Q(student_attendance__student_id__in=ids)).distinct().select_related("vehicle_reservation__vehicle").prefetch_related("students", "student_attendance")
     for lesson in lessons:
         members = ({person.pk for person in lesson.students.all()} | {lesson.student_id} | {mark.student_id for mark in lesson.student_attendance.all()}) & ids
         for person_id in members:
             row = totals[person_id]
             attendance = lesson.attendance_for(person_id)
+            metric = None
             if lesson.starts_at <= now and attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
-                row["completed"] += 1
+                metric = "completed"
             elif lesson.starts_at <= now and attendance == Lesson.Attendance.ABSENT:
-                row["absent"] += 1
+                metric = "absent"
             elif attendance == Lesson.Attendance.SCHEDULED:
-                row["upcoming" if lesson.starts_at + timedelta(minutes=Lesson.DURATION_MINUTES) > now else "awaiting_mark"] += 1
+                metric = "upcoming" if lesson.starts_at + timedelta(minutes=Lesson.DURATION_MINUTES) > now else "awaiting_mark"
+            if metric:
+                row[metric] += 1
+                reservation = getattr(lesson, "vehicle_reservation", None)
+                kind = reservation.vehicle.kind if reservation else None
+                candidates = [course for course in row["courses"] if course["course"] == kind or (kind == "two-wheeler" and course["course"].startswith("two-wheeler"))]
+                if len(row["courses"]) == 1 and not kind:
+                    candidates = row["courses"]
+                target = candidates[0] if len(candidates) == 1 else row["unassigned"]
+                target[metric] += 1
     for row in totals.values():
-        row["remaining"] = max(row["planned"] - row["completed"], 0) if row["planned"] is not None else None
-        row["progress"] = min(round(row["completed"] * 100 / row["planned"]), 100) if row["planned"] else None
+        for part in [row, *row["courses"], row["unassigned"]]:
+            part["remaining"] = max(part["planned"] - part["completed"], 0) if part["planned"] is not None else None
+            part["progress"] = min(round(part["completed"] * 100 / part["planned"]), 100) if part["planned"] else None
     return totals
 
 
@@ -132,9 +154,20 @@ class AttendanceAPIView(APIView):
             plan = TrainingPlanUpdate(data=request.data)
             plan.is_valid(raise_exception=True)
             person = get_object_or_404(Student, pk=plan.validated_data["person"])
-            person.planned_classes = plan.validated_data["planned_classes"]
-            person.save(update_fields=["planned_classes"])
-            return Response({"person": person.pk, "planned_classes": person.planned_classes})
+            if "course_plans" in plan.validated_data:
+                values = plan.validated_data["course_plans"]
+                if set(values) != set(person.course_codes):
+                    raise ValidationError({"course_plans": "Set a plan for each enrolled course only."})
+                if sum(value or 0 for value in values.values()) > 32767:
+                    raise ValidationError({"course_plans": "Total planned classes cannot exceed 32767."})
+                person.course_plans = values
+                person.planned_classes = sum(values.values()) if all(value is not None for value in values.values()) else None
+            else:
+                if len(person.course_codes) > 1 or person.course_plans:
+                    raise ValidationError({"course_plans": "Edit planned classes separately for each enrolled course."})
+                person.planned_classes = plan.validated_data["planned_classes"]
+            person.save(update_fields=["planned_classes", "course_plans"])
+            return Response({"person": person.pk, "planned_classes": person.planned_classes, "course_plans": person.course_plans})
         mark = AttendanceMark(data=request.data)
         mark.is_valid(raise_exception=True)
         values = mark.validated_data

@@ -239,7 +239,7 @@ class StaffRoleTests(TestCase):
             response = self.client.get(f"/api/attendance/?kind=students&period={period}")
             self.assertEqual(response.status_code, 200, response.data)
             rows = {row["id"]: row for row in response.data["rows"]}
-            self.assertEqual(rows[self.student.pk]["training"], {"planned": 20, "completed": 2,
+            self.assertEqual({key: value for key, value in rows[self.student.pk]["training"].items() if key not in ("courses", "unassigned")}, {"planned": 20, "completed": 2,
                 "remaining": 18, "upcoming": 1, "absent": 1, "awaiting_mark": 1, "progress": 10})
             self.assertEqual(rows[second.pk]["training"]["completed"], 2)
             self.assertEqual(rows[second.pk]["training"]["remaining"], 8)

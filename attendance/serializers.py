@@ -29,4 +29,10 @@ class AttendanceMark(serializers.Serializer):
 class TrainingPlanUpdate(serializers.Serializer):
     action = serializers.ChoiceField(choices=("training-plan",))
     person = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
-    planned_classes = serializers.IntegerField(min_value=1, max_value=32767, allow_null=True)
+    planned_classes = serializers.IntegerField(min_value=1, max_value=32767, allow_null=True, required=False)
+    course_plans = serializers.DictField(child=serializers.IntegerField(min_value=1, max_value=32767, allow_null=True), required=False)
+
+    def validate(self, attrs):
+        if ("planned_classes" in attrs) == ("course_plans" in attrs):
+            raise serializers.ValidationError("Supply either a total plan or course plans.")
+        return attrs

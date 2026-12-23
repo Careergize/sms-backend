@@ -56,7 +56,7 @@ class RegistrationApprovalAPIView(CollectionAPIView):
             slug_field="code", queryset=Branch.objects.filter(is_active=True),
         )
         fields.fields["course"] = serializers.ChoiceField(choices=Student.Course.choices, required=False)
-        fields.fields["courses"] = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=4)
+        fields.fields["courses"] = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=len(Student.Course.values))
         fields.is_valid(raise_exception=True)
         assign_courses(fields.validated_data)
         pending = Enquiry.objects.filter(
