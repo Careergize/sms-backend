@@ -1,9 +1,11 @@
 from django.urls import path
 
 from .views import LoginAPIView, LogoutAPIView, ProfileAPIView, StudentLoginAPIView, StudentPortalAPIView
+from .finance import ReceptionFinanceAPIView
 from .users import StaffUserCollectionAPIView, StaffUserDetailAPIView
 
 urlpatterns = [
+    path("finance/", ReceptionFinanceAPIView.as_view()),
     path("users/", StaffUserCollectionAPIView.as_view()),
     path("users/<int:identifier>/", StaffUserDetailAPIView.as_view()),
     path("login/", LoginAPIView.as_view()),

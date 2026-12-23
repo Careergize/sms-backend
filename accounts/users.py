@@ -10,6 +10,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .roles import staff_role
+from .models import StaffBranch
+from branches.models import Branch
 
 User = get_user_model()
 ROLES = {"instructor": "Instructor", "reception": "Reception"}
@@ -23,10 +25,13 @@ class ManageStaffPermission(BasePermission):
 def managed_users():
     return User.objects.filter(is_staff=True, is_superuser=False, groups__name__in=ROLES.values()).exclude(
         groups__name="Manager"
-    ).distinct().prefetch_related("groups").order_by("username")
+    ).distinct().select_related("branch_assignment__branch").prefetch_related("groups").order_by("username")
 
 
 class StaffUserSerializer(serializers.ModelSerializer):
+    branch = serializers.PrimaryKeyRelatedField(queryset=Branch.objects.all(), required=False, allow_null=True, write_only=True)
+    branch_id = serializers.SerializerMethodField()
+    branch_name = serializers.SerializerMethodField()
     is_active = serializers.BooleanField(required=False, default=True)
     role = serializers.ChoiceField(choices=tuple(ROLES), write_only=True, required=True)
     staff_role = serializers.SerializerMethodField()
@@ -34,17 +39,25 @@ class StaffUserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "first_name", "last_name", "email", "is_active", "role", "staff_role", "password", "last_login", "date_joined")
+        fields = ("id", "username", "first_name", "last_name", "email", "is_active", "role", "staff_role", "branch", "branch_id", "branch_name", "password", "last_login", "date_joined")
         read_only_fields = ("id", "last_login", "date_joined")
+
+    def get_branch_id(self, user):
+        assignment = getattr(user, "branch_assignment", None)
+        return assignment.branch_id if assignment else None
+
+    def get_branch_name(self, user):
+        assignment = getattr(user, "branch_assignment", None)
+        return assignment.branch.name if assignment else ""
 
     def get_staff_role(self, user):
         names = {group.name for group in user.groups.all()}
         return next((key for key, label in ROLES.items() if label in names), None)
 
     def validate(self, values):
-        unknown = set(self.initial_data) - {"username", "first_name", "last_name", "email", "is_active", "role", "password"}
+        unknown = set(self.initial_data) - {"username", "first_name", "last_name", "email", "is_active", "role", "password", "branch"}
         if unknown:
-            raise serializers.ValidationError("Only username, name, email, status, role, and password can be changed.")
+            raise serializers.ValidationError("Only username, name, email, status, role, branch, and password can be changed.")
         if not self.instance and "password" not in values:
             raise serializers.ValidationError({"password": "Set a password for the new user."})
         if "password" in values:
@@ -61,11 +74,16 @@ class StaffUserSerializer(serializers.ModelSerializer):
     def create(self, values):
         role = values.pop("role")
         password = values.pop("password")
+        branch = values.pop("branch", None)
         user = User.objects.create_user(password=password, is_staff=True, is_superuser=False, **values)
         user.groups.set([Group.objects.get_or_create(name=ROLES[role])[0]])
+        if branch is not None:
+            StaffBranch.objects.create(user=user, branch=branch)
         return user
 
     def update(self, user, values):
+        branch_supplied = "branch" in values
+        branch = values.pop("branch", None)
         role = values.pop("role", None)
         password = values.pop("password", None)
         for key, value in values.items():
@@ -75,6 +93,12 @@ class StaffUserSerializer(serializers.ModelSerializer):
         user.save()
         if role:
             user.groups.set([Group.objects.get_or_create(name=ROLES[role])[0]])
+        if branch_supplied:
+            if branch is None:
+                StaffBranch.objects.filter(user=user).delete()
+            else:
+                StaffBranch.objects.update_or_create(user=user, defaults={"branch": branch})
+        user._state.fields_cache.pop("branch_assignment", None)
         # Revoke old credentials after every account edit, including role/status changes.
         Token.objects.filter(user=user).delete()
         return user

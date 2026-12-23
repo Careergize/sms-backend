@@ -20,6 +20,8 @@ class StaffRolePermission(BasePermission):
         path = request.path
         if path in ("/api/auth/me/", "/api/auth/logout/"):
             return True
+        if path == "/api/auth/finance/":
+            return role == "reception" and request.method in SAFE_METHODS
         if role == "manager":
             return True
         if path == "/api/students/messages/":
