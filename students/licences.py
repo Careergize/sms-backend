@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 from xml.etree.ElementTree import Element, SubElement, tostring
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -10,7 +11,7 @@ from django.utils.html import escape
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -222,48 +223,78 @@ def form14_pdf(student):
     record = getattr(student, "licence_record", None) or LicenceRecord(student=student)
     course_labels = dict(Student.Course.choices)
     course = ", ".join(course_labels.get(code, code) for code in student.course_codes)
-    completion = record.practice_completed_on
+    def form_date(value):
+        return value.strftime("%d/%m/%Y") if value else ""
+
+    completion = form_date(record.practice_completed_on)
     test_passed = record.dl_test_date if record.dl_result == LicenceRecord.Result.PASSED else None
-    licence_details = " · ".join(str(value) for value in (record.dl_number, record.dl_issue_date, record.office) if value) or ""
+    licence_details = " · ".join(str(value) for value in (record.dl_number, form_date(record.dl_issue_date), record.office) if value)
     styles = getSampleStyleSheet()
     normal = styles["BodyText"]
-    normal.fontSize, normal.leading = 9, 12
+    normal.fontName, normal.fontSize, normal.leading = "Helvetica", 9, 11.5
+    heading = styles["BodyText"]
+    heading.fontName, heading.fontSize, heading.leading = "Helvetica-Bold", 11, 13
+    school = styles["BodyText"]
+    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 10, 13
     label = styles["BodyText"]
-    label.fontName = "Helvetica-Bold"
-    label.fontSize, label.leading = 9, 12
+    label.fontName, label.fontSize, label.leading = "Helvetica", 9, 11
     def cell(value, style=normal):
         return Paragraph(escape(str(value or "")).replace("\n", "<br/>"), style)
 
     rows = [
-        [cell("1. Enrolment Number", label), cell(student.code)],
-        [cell("2. Name of trainee", label), cell(student.name)],
         [cell("3. Son / Wife / Daughter of", label), cell(record.form14_parent_name or student.guardian_name)],
-        [cell("4. Permanent address", label), cell(student.address)],
-        [cell("5. Date of birth", label), cell(student.birth_date)],
-        [cell("6. Class of vehicles trained", label), cell(course)],
-        [cell("7. Date of enrolment", label), cell(record.admission_date or student.enrolled_on)],
-        [cell("8. Learner's licence number and expiry", label), cell(" · ".join(str(value) for value in (record.ll_number, record.ll_expiry_date) if value))],
-        [cell("9. Course completion date", label), cell(completion)],
-        [cell("10. Date passed driving test", label), cell(test_passed)],
-        [cell("11. Driving licence number, issue date and licensing authority", label), cell(licence_details)],
+        [cell("4. Address:<br/>(a) Permanent address", label), cell(student.address)],
+        [cell("5. Date of Birth", label), cell(form_date(student.birth_date))],
+        [cell("6. Class of vehicles for which training imparted", label), cell(course)],
+        [cell("7. Date of Enrolment", label), cell(form_date(record.admission_date or student.enrolled_on))],
+        [cell("8. Learner's licence number &amp; date of its expiry", label), cell(" · ".join(str(value) for value in (record.ll_number, form_date(record.ll_expiry_date)) if value))],
+        [cell("9. Date of Completion of the course", label), cell(completion)],
+        [cell("10. Date of passing the test of competence to drive", label), cell(form_date(test_passed))],
+        [cell("11. Driving Licence number and date of issue and the licensing authority which issued the licence", label), cell(licence_details)],
         [cell("12. Remarks", label), cell(record.remarks)],
-        [cell("13. Signature of licence holder / instructor", label), cell("\n\n")],
+        [cell("13. Signature of the licence holder / instructor", label), cell("\n")],
     ]
-    table = Table(rows, colWidths=[220, 320], rowHeights=[34, 36, 36, 62, 32, 38, 32, 38, 32, 32, 48, 58, 55])
+    table = Table(rows, colWidths=[262, 270], rowHeights=[34, 77, 32, 40, 32, 42, 34, 36, 52, 48, 48])
     table.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#526174")),
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f4f8")),
+        ("GRID", (0, 0), (-1, -1), 0.7, colors.black),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     buffer = BytesIO()
-    story = [Paragraph("SMS DRIVING SCHOOL", styles["Title"]),
-             Paragraph("Recognised by Government · Vanchiyoor–Pattoor Road, Trivandrum – 695035 · Ph: 9846024345, 9495564345", normal),
-             Spacer(1, 10), Paragraph("FORM 14", styles["Heading1"]),
-             Paragraph("[See rule 27(a)] · Register showing the enrolment of trainee(s) in the driving school establishment", normal),
-             Paragraph(f"Register for the year: {student.enrolled_on.year}    Student photograph: attach in the box", normal),
-             Spacer(1, 8), table]
-    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=32, rightMargin=32, topMargin=28, bottomMargin=28).build(story)
+    logo_path = Path(__file__).resolve().parent / "assets" / "sms-logo.jpg"
+    logo = Image(str(logo_path), width=118, height=82, kind="proportional")
+    school_header = [
+        cell("SMS DRIVING SCHOOL", school),
+        cell("RECOGNISED BY GOVERNMENT", heading),
+        cell("VANCHIYOOR-PATTOOR ROAD, TRIVANDRUM - 695035", heading),
+        cell("PH: 9846024345, 9495564345", heading),
+    ]
+    header = Table([[logo, school_header]], colWidths=[135, 397])
+    header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 0), (1, 0), "CENTER")]))
+    photo = Table([[""]], colWidths=[112], rowHeights=[126])
+    photo.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, colors.black)]))
+    trainee_fields = Table([
+        [cell("1. Enrolment Number", label), cell(student.code)],
+        [cell("2. Name of the trainee with his / her photograph", label), cell(student.name)],
+    ], colWidths=[220, 200], rowHeights=[34, 64])
+    trainee_fields.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    top_fields = Table([
+        [cell("Register for the year ................................................", normal), ""],
+        [trainee_fields, photo],
+    ], colWidths=[420, 112], rowHeights=[25, 126])
+    top_fields.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("SPAN", (1, 0), (1, 3)),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    story = [header, Spacer(1, 7), Paragraph("FORM 14", styles["Heading2"]),
+             Paragraph("1[See rule 27 (a)]", heading), Spacer(1, 5),
+             Paragraph("REGISTER SHOWING THE ENROLMENT OF TRAINEE(S) IN THE DRIVING SCHOOL ESTABLISHMENTS.", heading),
+             Spacer(1, 7), top_fields, Spacer(1, 6), table]
+    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=32, rightMargin=32, topMargin=24, bottomMargin=24).build(story)
     return attachment(buffer, f"form-14-{student.code}.pdf", "application/pdf")
 
 
