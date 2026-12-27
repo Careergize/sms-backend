@@ -11,7 +11,7 @@ class Enquiry(models.Model):
     name = models.CharField(max_length=120)
     phone = models.CharField(max_length=32)
     email = models.EmailField(blank=True)
-    programme = models.CharField(max_length=160, default="General enquiry")
+    programme = models.CharField(max_length=320, default="General enquiry")
     message = models.TextField(max_length=2000, blank=True)
     status = models.CharField(max_length=12, choices=Status, default=Status.NEW)
     rejection_reason = models.TextField(max_length=1000, blank=True)
