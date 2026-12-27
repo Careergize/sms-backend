@@ -104,6 +104,7 @@ def licence_students():
 def student_row(student):
     return {
         "id": student.pk, "name": student.name, "code": student.code, "phone": student.phone,
+        "birth_date": student.birth_date,
         "branch": student.branch.name, "branch_code": student.branch_id, "course": student.course, "courses": student.course_codes,
         "course_label": student.course_names, "enrolled_on": student.enrolled_on,
         "instructor": student.instructor.name if student.instructor else None, **licence_data(student),
