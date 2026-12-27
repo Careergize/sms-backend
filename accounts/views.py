@@ -117,8 +117,12 @@ class StudentPortalAPIView(APIView):
             lesson for lesson in records
             if lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration > now
         ]
-        late = sum(lesson.attendance_for(student.pk) == Lesson.Attendance.LATE for lesson in records)
-        attended = late + sum(lesson.attendance_for(student.pk) == Lesson.Attendance.PRESENT for lesson in records)
+        def approved(lesson):
+            mark = next((item for item in lesson.student_attendance.all() if item.student_id == student.pk), None)
+            return mark.approved if mark else lesson.attendance_for(student.pk) in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE)
+
+        late = sum(lesson.attendance_for(student.pk) == Lesson.Attendance.LATE and approved(lesson) for lesson in records)
+        attended = late + sum(lesson.attendance_for(student.pk) == Lesson.Attendance.PRESENT and approved(lesson) for lesson in records)
         absent = sum(lesson.attendance_for(student.pk) == Lesson.Attendance.ABSENT for lesson in records)
         summary = {"total": len(records), "completed": attended, "remaining": len(lessons)}
         summary["total_fee"] = str(student.total_fee) if student.total_fee is not None else None
@@ -154,6 +158,7 @@ class StudentPortalAPIView(APIView):
                 "route": lesson.route,
                 "learner_count": lesson.learner_count,
                 "attendance": lesson.attendance_for(student.pk),
+                "attendance_approved": approved(lesson),
             }
 
         upcoming_ids = {lesson.pk for lesson in lessons}

@@ -47,7 +47,7 @@ def training_totals(people, request=None):
     now = timezone.now()
     ids = {person.pk for person in people}
     def blank(planned):
-        return {"planned": planned, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0}
+        return {"planned": planned, "completed": 0, "upcoming": 0, "absent": 0, "awaiting_mark": 0, "awaiting_approval": 0}
 
     totals = {}
     for person in people:
@@ -65,9 +65,11 @@ def training_totals(people, request=None):
         for person_id in members:
             row = totals[person_id]
             attendance = lesson.attendance_for(person_id)
+            mark = next((item for item in lesson.student_attendance.all() if item.student_id == person_id), None)
+            approved = mark.approved if mark else attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE)
             metric = None
             if lesson.starts_at <= now and attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
-                metric = "completed"
+                metric = "completed" if approved else "awaiting_approval"
             elif lesson.starts_at <= now and attendance == Lesson.Attendance.ABSENT:
                 metric = "absent"
             elif attendance == Lesson.Attendance.SCHEDULED:

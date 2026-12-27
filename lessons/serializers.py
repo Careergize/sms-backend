@@ -13,11 +13,13 @@ from vehicles.models import Vehicle
 
 class LessonSerializer(serializers.ModelSerializer):
     attendance_student = serializers.IntegerField(min_value=1, required=False, write_only=True)
+    approve_attendance_student = serializers.IntegerField(min_value=1, required=False, write_only=True)
     student_attendance = serializers.SerializerMethodField()
 
     def get_student_attendance(self, lesson):
         people = list(lesson.students.all()) or [lesson.student]
-        return [{"student": person.pk, "name": person.name, "attendance": lesson.attendance_for(person.pk), "availability": lesson.availability_for(person.pk)} for person in people]
+        marks = {mark.student_id: mark for mark in lesson.student_attendance.all()}
+        return [{"student": person.pk, "name": person.name, "attendance": lesson.attendance_for(person.pk), "attendance_approved": bool(marks.get(person.pk) and marks[person.pk].approved), "availability": lesson.availability_for(person.pk)} for person in people]
 
     previous_students = serializers.SerializerMethodField()
 
@@ -85,13 +87,23 @@ class LessonSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"learner_count": "The count cannot be smaller than the selected student list."})
         attendance = attrs.get("attendance")
         marking_student = attrs.get("attendance_student")
+        approving_student = attrs.get("approve_attendance_student")
+        if marking_student is not None and approving_student is not None:
+            raise serializers.ValidationError("Mark or approve one student's attendance at a time.")
         if marking_student is not None:
             if self.instance is None or attendance is None:
                 raise serializers.ValidationError({"attendance_student": "Choose an existing lesson and an attendance status."})
             if marking_student not in {person.pk for person in participants}:
                 raise serializers.ValidationError({"attendance_student": "This student is not in the lesson."})
-        elif attendance is not None and (len(participants) > 1 or (self.instance and self.instance.student_attendance.exists())):
-            raise serializers.ValidationError({"attendance_student": "Mark attendance for each student individually."})
+        if approving_student is not None:
+            from accounts.roles import staff_role
+            request = self.context.get("request")
+            if staff_role(getattr(request, "user", None)) not in ("instructor", "manager"):
+                raise serializers.ValidationError({"approve_attendance_student": "Only an instructor can approve lesson attendance."})
+            if self.instance is None or approving_student not in {person.pk for person in participants}:
+                raise serializers.ValidationError({"approve_attendance_student": "This student is not in the lesson."})
+        if marking_student is None and approving_student is None and attendance is not None:
+            raise serializers.ValidationError({"attendance_student": "Choose the student whose attendance you are marking."})
         if self.instance and "students" in attrs:
             removed = self.instance.student_attendance.exclude(student_id__in=[p.pk for p in participants]).filter(attendance__in=[Lesson.Attendance.PRESENT, Lesson.Attendance.LATE])
             if removed.exists():
@@ -131,6 +143,7 @@ class LessonSerializer(serializers.ModelSerializer):
         Lesson.objects.filter(pk=instance.pk).update(starts_at=F("starts_at"))
         instance = Lesson.objects.get(pk=instance.pk)
         marking_student = validated_data.pop("attendance_student", None)
+        approving_student = validated_data.pop("approve_attendance_student", None)
         individual_status = validated_data.pop("attendance", None) if marking_student is not None else None
         if marking_student is not None:
             if individual_status != Lesson.Attendance.SCHEDULED and instance.starts_at > timezone.now():
@@ -140,7 +153,16 @@ class LessonSerializer(serializers.ModelSerializer):
                 LessonStudentAttendance.objects.get_or_create(lesson=instance, student=person, defaults={"attendance": instance.attendance})
             if marking_student not in {p.pk for p in current_people}:
                 raise serializers.ValidationError({"attendance_student": "This student is no longer in the lesson. Reload and try again."})
-            LessonStudentAttendance.objects.filter(lesson=instance, student_id=marking_student).update(attendance=individual_status)
+            LessonStudentAttendance.objects.filter(lesson=instance, student_id=marking_student).update(attendance=individual_status, approved_at=None, approved_by=None)
+        if approving_student is not None:
+            mark = LessonStudentAttendance.objects.filter(lesson=instance, student_id=approving_student).first()
+            if mark is None or mark.attendance not in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
+                raise serializers.ValidationError({"approve_attendance_student": "Only Present or Late attendance can be approved."})
+            if instance.starts_at > timezone.now():
+                raise serializers.ValidationError({"approve_attendance_student": "Attendance can be approved after the lesson starts."})
+            mark.approved_at = timezone.now()
+            mark.approved_by = self.context["request"].user
+            mark.save(update_fields=["approved_at", "approved_by"])
         participants = validated_data.pop("students", None)
         if participants is not None and instance.student_attendance.exclude(student__in=participants).filter(attendance__in=[Lesson.Attendance.PRESENT, Lesson.Attendance.LATE]).exists():
             raise serializers.ValidationError({"students": "A student marked Present or Late cannot be removed from this lesson."})
@@ -171,7 +193,7 @@ class LessonSerializer(serializers.ModelSerializer):
         model = Lesson
         validators = []  # Scheduling checks cover both primary and group students.
         fields = (
-            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "student_attendance", "previous_students", "instructor", "instructor_name", "branch",
+            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "approve_attendance_student", "student_attendance", "previous_students", "instructor", "instructor_name", "branch",
             "starts_at", "duration_minutes", "attendance", "vehicle_registration", "route", "learner_count",
         )
 

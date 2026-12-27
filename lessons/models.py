@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 
 from instructors.models import Instructor
 from students.models import Student
@@ -46,6 +47,12 @@ class LessonStudentAttendance(models.Model):
     lesson = models.ForeignKey(Lesson, related_name="student_attendance", on_delete=models.CASCADE)
     student = models.ForeignKey(Student, related_name="lesson_attendance", on_delete=models.CASCADE)
     attendance = models.CharField(max_length=12, choices=Lesson.Attendance.choices, default=Lesson.Attendance.SCHEDULED)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="approved_lesson_attendance")
+
+    @property
+    def approved(self):
+        return self.approved_at is not None
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("lesson", "student"), name="unique_lesson_student_attendance")]
