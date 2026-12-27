@@ -1,3 +1,4 @@
+from copy import copy
 from io import BytesIO
 from pathlib import Path
 from xml.etree.ElementTree import Element, SubElement, tostring
@@ -230,71 +231,81 @@ def form14_pdf(student):
     test_passed = record.dl_test_date if record.dl_result == LicenceRecord.Result.PASSED else None
     licence_details = " · ".join(str(value) for value in (record.dl_number, form_date(record.dl_issue_date), record.office) if value)
     styles = getSampleStyleSheet()
-    normal = styles["BodyText"]
-    normal.fontName, normal.fontSize, normal.leading = "Helvetica", 9, 11.5
-    heading = styles["BodyText"]
-    heading.fontName, heading.fontSize, heading.leading = "Helvetica-Bold", 11, 13
-    school = styles["BodyText"]
-    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 10, 13
-    label = styles["BodyText"]
+    normal = copy(styles["BodyText"])
+    normal.fontName, normal.fontSize, normal.leading = "Helvetica", 9, 11
+    heading = copy(styles["BodyText"])
+    heading.fontName, heading.fontSize, heading.leading = "Helvetica-Bold", 10, 12
+    school = copy(styles["BodyText"])
+    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 10, 12
+    school.alignment = 1
+    label = copy(styles["BodyText"])
     label.fontName, label.fontSize, label.leading = "Helvetica", 9, 11
     def cell(value, style=normal):
         return Paragraph(escape(str(value or "")).replace("\n", "<br/>"), style)
 
     rows = [
         [cell("3. Son / Wife / Daughter of", label), cell(record.form14_parent_name or student.guardian_name)],
-        [cell("4. Address:<br/>(a) Permanent address", label), cell(student.address)],
+        [cell("4. Address:\n(a) Permanent address", label), cell(student.address)],
         [cell("5. Date of Birth", label), cell(form_date(student.birth_date))],
         [cell("6. Class of vehicles for which training imparted", label), cell(course)],
         [cell("7. Date of Enrolment", label), cell(form_date(record.admission_date or student.enrolled_on))],
-        [cell("8. Learner's licence number &amp; date of its expiry", label), cell(" · ".join(str(value) for value in (record.ll_number, form_date(record.ll_expiry_date)) if value))],
+        [cell("8. Learner's licence number & date of its expiry", label), cell(" · ".join(str(value) for value in (record.ll_number, form_date(record.ll_expiry_date)) if value))],
         [cell("9. Date of Completion of the course", label), cell(completion)],
         [cell("10. Date of passing the test of competence to drive", label), cell(form_date(test_passed))],
         [cell("11. Driving Licence number and date of issue and the licensing authority which issued the licence", label), cell(licence_details)],
         [cell("12. Remarks", label), cell(record.remarks)],
         [cell("13. Signature of the licence holder / instructor", label), cell("\n")],
     ]
-    table = Table(rows, colWidths=[262, 270], rowHeights=[34, 77, 32, 40, 32, 42, 34, 36, 52, 48, 48])
+    # The photographed register uses one continuous two-column grid. Keep its
+    # proportions and compact row heights so the entire form prints on one A4 page.
+    table = Table(rows, colWidths=[300, 239], rowHeights=[44, 82, 36, 42, 36, 44, 40, 42, 58, 42, 44])
     table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.7, colors.black),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
     ]))
     buffer = BytesIO()
     logo_path = Path(__file__).resolve().parent / "assets" / "sms-logo.jpg"
-    logo = Image(str(logo_path), width=118, height=82, kind="proportional")
+    logo = Image(str(logo_path), width=104, height=68, kind="proportional")
     school_header = [
         cell("SMS DRIVING SCHOOL", school),
         cell("RECOGNISED BY GOVERNMENT", heading),
         cell("VANCHIYOOR-PATTOOR ROAD, TRIVANDRUM - 695035", heading),
         cell("PH: 9846024345, 9495564345", heading),
     ]
-    header = Table([[logo, school_header]], colWidths=[135, 397])
-    header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 0), (1, 0), "CENTER")]))
-    photo = Table([[""]], colWidths=[112], rowHeights=[126])
-    photo.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, colors.black)]))
-    trainee_fields = Table([
-        [cell("1. Enrolment Number", label), cell(student.code)],
-        [cell("2. Name of the trainee with his / her photograph", label), cell(student.name)],
-    ], colWidths=[220, 200], rowHeights=[34, 64])
-    trainee_fields.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+    header = Table([[logo, school_header]], colWidths=[122, 417], rowHeights=[72])
+    header.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (1, 0), "CENTER"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     top_fields = Table([
-        [cell("Register for the year ................................................", normal), ""],
-        [trainee_fields, photo],
-    ], colWidths=[420, 112], rowHeights=[25, 126])
+        [cell("Register for the year ........................................................", normal), ""],
+        [Paragraph(f"1. Enrolment Number<br/><b>{escape(student.code)}</b>", normal), ""],
+        [Paragraph(f"2. Name of the trainee with his / her photograph<br/><b>{escape(student.name)}</b>", normal), ""],
+    ], colWidths=[427, 112], rowHeights=[24, 42, 42])
     top_fields.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("SPAN", (1, 0), (1, 3)),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("BOX", (1, 1), (1, 2), 0.8, colors.black),
         ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
-    story = [header, Spacer(1, 7), Paragraph("FORM 14", styles["Heading2"]),
-             Paragraph("1[See rule 27 (a)]", heading), Spacer(1, 5),
-             Paragraph("REGISTER SHOWING THE ENROLMENT OF TRAINEE(S) IN THE DRIVING SCHOOL ESTABLISHMENTS.", heading),
-             Spacer(1, 7), top_fields, Spacer(1, 6), table]
-    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=32, rightMargin=32, topMargin=24, bottomMargin=24).build(story)
+    form_title = styles["Heading2"]
+    form_title.fontName, form_title.fontSize, form_title.leading = "Helvetica-Bold", 15, 18
+    form_title.alignment = 1
+    subheading = styles["BodyText"]
+    subheading.fontName, subheading.fontSize, subheading.leading = "Helvetica-Bold", 10, 12
+    subheading.alignment = 1
+    register_heading = styles["BodyText"]
+    register_heading.fontName, register_heading.fontSize, register_heading.leading = "Helvetica-Bold", 10, 12
+    register_heading.alignment = 1
+    story = [header, Spacer(1, 5), Paragraph("FORM 14", form_title),
+             Paragraph("1[See rule 27 (a)]", subheading), Spacer(1, 5),
+             Paragraph("REGISTER SHOWING THE ENROLMENT OF TRAINEE(S) IN THE DRIVING SCHOOL ESTABLISHMENTS.", register_heading),
+             Spacer(1, 6), top_fields, Spacer(1, 4), table]
+    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=28, rightMargin=28, topMargin=20, bottomMargin=20).build(story)
     return attachment(buffer, f"form-14-{student.code}.pdf", "application/pdf")
 
 
