@@ -33,14 +33,22 @@ class StaffAttendanceAPIView(APIView):
         if role == "manager":
             if request.query_params.get("report") == "reception":
                 period = request.query_params.get("period", "day")
-                if period not in ("day", "month"):
-                    raise ValidationError({"period": "Choose day or month."})
+                if period not in ("day", "month", "range"):
+                    raise ValidationError({"period": "Choose day, month or range."})
                 try:
                     selected = datetime.strptime(request.query_params.get("date", today.isoformat()), "%Y-%m-%d").date()
                 except ValueError:
                     raise ValidationError({"date": "Enter a valid date."})
                 start = selected.replace(day=1) if period == "month" else selected
                 end = selected.replace(day=monthrange(selected.year, selected.month)[1]) if period == "month" else selected
+                if period == "range":
+                    try:
+                        start = datetime.strptime(request.query_params["start"], "%Y-%m-%d").date()
+                        end = datetime.strptime(request.query_params["end"], "%Y-%m-%d").date()
+                    except (KeyError, ValueError):
+                        raise ValidationError({"date": "Enter valid start and end dates."})
+                    if start > end or (end - start).days > 365:
+                        raise ValidationError({"date": "Choose a range of up to 366 days."})
                 branch = request.query_params.get("branch")
                 User = get_user_model()
                 users = User.objects.filter(is_active=True, is_staff=True, groups__name__iexact="Reception")

@@ -105,6 +105,8 @@ class AttendanceAPIView(APIView):
         if filters["period"] == "month":
             start = selected_date.replace(day=1)
             end = selected_date.replace(day=monthrange(selected_date.year, selected_date.month)[1])
+        elif filters["period"] == "range":
+            start, end = filters["start"], filters["end"]
         days = [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
 
         entries = Attendance.objects.filter(date__range=(start, end), **{f"{role}__isnull": False})

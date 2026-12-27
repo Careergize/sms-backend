@@ -10,8 +10,16 @@ KINDS = ("students", "instructors")
 
 class AttendanceQuery(BranchFilterSerializer):
     kind = serializers.ChoiceField(choices=KINDS, default="students")
-    period = serializers.ChoiceField(choices=("day", "month"), default="day")
+    period = serializers.ChoiceField(choices=("day", "month", "range"), default="day")
     date = serializers.DateField(default=timezone.localdate)
+    start = serializers.DateField(required=False)
+    end = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        if attrs['period'] == 'range':
+            if not attrs.get('start') or not attrs.get('end') or attrs['start'] > attrs['end'] or (attrs['end'] - attrs['start']).days > 365:
+                raise serializers.ValidationError('Choose a valid date range of up to 366 days.')
+        return attrs
 
 
 class AttendanceMark(serializers.Serializer):
