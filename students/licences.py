@@ -239,7 +239,7 @@ def form14_pdf(student):
     heading.alignment = 1
     heading.spaceBefore = heading.spaceAfter = 0
     school = copy(styles["BodyText"])
-    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 16, 18
+    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 25, 28
     school.alignment = 1
     school.spaceBefore = school.spaceAfter = 0
     label = copy(styles["BodyText"])
