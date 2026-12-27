@@ -100,6 +100,11 @@ class WinnerDetailAPIView(APIView):
         serializer.save()
         return Response(serializer.data, headers={"Cache-Control": "no-store"})
 
+    def delete(self, request, identifier):
+        winner = get_object_or_404(Winner, pk=identifier)
+        winner.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class PublicWinnersAPIView(APIView):
     permission_classes = [AllowAny]
