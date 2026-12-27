@@ -233,13 +233,18 @@ def form14_pdf(student):
     styles = getSampleStyleSheet()
     normal = copy(styles["BodyText"])
     normal.fontName, normal.fontSize, normal.leading = "Helvetica", 9, 11
+    normal.spaceBefore = normal.spaceAfter = 0
     heading = copy(styles["BodyText"])
-    heading.fontName, heading.fontSize, heading.leading = "Helvetica-Bold", 10, 12
+    heading.fontName, heading.fontSize, heading.leading = "Helvetica-Bold", 10.5, 13
+    heading.alignment = 1
+    heading.spaceBefore = heading.spaceAfter = 0
     school = copy(styles["BodyText"])
-    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 10, 12
+    school.fontName, school.fontSize, school.leading = "Helvetica-Bold", 16, 18
     school.alignment = 1
+    school.spaceBefore = school.spaceAfter = 0
     label = copy(styles["BodyText"])
     label.fontName, label.fontSize, label.leading = "Helvetica", 9, 11
+    label.spaceBefore = label.spaceAfter = 0
     def cell(value, style=normal):
         return Paragraph(escape(str(value or "")).replace("\n", "<br/>"), style)
 
@@ -258,7 +263,7 @@ def form14_pdf(student):
     ]
     # The photographed register uses one continuous two-column grid. Keep its
     # proportions and compact row heights so the entire form prints on one A4 page.
-    table = Table(rows, colWidths=[300, 239], rowHeights=[44, 82, 36, 42, 36, 44, 40, 42, 58, 42, 44])
+    table = Table(rows, colWidths=[300, 239], rowHeights=[43, 80, 35, 41, 35, 43, 39, 41, 57, 41, 43])
     table.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.7, colors.black),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -267,14 +272,14 @@ def form14_pdf(student):
     ]))
     buffer = BytesIO()
     logo_path = Path(__file__).resolve().parent / "assets" / "sms-logo.jpg"
-    logo = Image(str(logo_path), width=104, height=68, kind="proportional")
+    logo = Image(str(logo_path), width=120, height=78, kind="proportional")
     school_header = [
         cell("SMS DRIVING SCHOOL", school),
         cell("RECOGNISED BY GOVERNMENT", heading),
         cell("VANCHIYOOR-PATTOOR ROAD, TRIVANDRUM - 695035", heading),
         cell("PH: 9846024345, 9495564345", heading),
     ]
-    header = Table([[logo, school_header]], colWidths=[122, 417], rowHeights=[72])
+    header = Table([[logo, school_header]], colWidths=[132, 407], rowHeights=[86])
     header.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (1, 0), (1, 0), "CENTER"),
@@ -285,27 +290,30 @@ def form14_pdf(student):
         [cell("Register for the year ........................................................", normal), ""],
         [Paragraph(f"1. Enrolment Number<br/><b>{escape(student.code)}</b>", normal), ""],
         [Paragraph(f"2. Name of the trainee with his / her photograph<br/><b>{escape(student.name)}</b>", normal), ""],
-    ], colWidths=[427, 112], rowHeights=[24, 42, 42])
+    ], colWidths=[427, 112], rowHeights=[38, 35, 35])
     top_fields.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("BOX", (1, 1), (1, 2), 0.8, colors.black),
+        ("BOX", (1, 0), (1, 2), 0.8, colors.black),
         ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2),
         ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
     form_title = styles["Heading2"]
-    form_title.fontName, form_title.fontSize, form_title.leading = "Helvetica-Bold", 15, 18
+    form_title.fontName, form_title.fontSize, form_title.leading = "Helvetica-Bold", 13, 16
     form_title.alignment = 1
+    form_title.spaceBefore = form_title.spaceAfter = 0
     subheading = styles["BodyText"]
     subheading.fontName, subheading.fontSize, subheading.leading = "Helvetica-Bold", 10, 12
     subheading.alignment = 1
+    subheading.spaceBefore = subheading.spaceAfter = 0
     register_heading = styles["BodyText"]
     register_heading.fontName, register_heading.fontSize, register_heading.leading = "Helvetica-Bold", 10, 12
     register_heading.alignment = 1
-    story = [header, Spacer(1, 5), Paragraph("FORM 14", form_title),
-             Paragraph("1[See rule 27 (a)]", subheading), Spacer(1, 5),
+    register_heading.spaceBefore = register_heading.spaceAfter = 0
+    story = [header, Spacer(1, 10), Paragraph("FORM 14", form_title), Spacer(1, 6),
+             Paragraph("1[See rule 27 (a)]", subheading), Spacer(1, 20),
              Paragraph("REGISTER SHOWING THE ENROLMENT OF TRAINEE(S) IN THE DRIVING SCHOOL ESTABLISHMENTS.", register_heading),
-             Spacer(1, 6), top_fields, Spacer(1, 4), table]
-    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=28, rightMargin=28, topMargin=20, bottomMargin=20).build(story)
+             Spacer(1, 11), top_fields, Spacer(1, 4), table]
+    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=28, rightMargin=28, topMargin=20, bottomMargin=16).build(story)
     return attachment(buffer, f"form-14-{student.code}.pdf", "application/pdf")
 
 
