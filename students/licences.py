@@ -15,6 +15,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.scope import scope_queryset
 from .models import LicenceDocument, LicenceRecord, Student
 
 
@@ -142,7 +143,7 @@ class LicenceRegisterAPIView(APIView):
         form = LicenceFilters(data={key: value for key, value in request.query_params.items() if key in allowed and value})
         form.is_valid(raise_exception=True)
         filters = form.validated_data
-        rows = [student_row(student) for student in licence_students()]
+        rows = [student_row(student) for student in scope_queryset(licence_students(), request)]
         summary = {"total": len(rows), **{key: 0 for key in STATUS_LABELS}}
         for row in rows:
             for key in row["statuses"]:
@@ -160,12 +161,12 @@ class LicenceRegisterAPIView(APIView):
 
 class LicenceRecordAPIView(APIView):
     def get(self, request, identifier):
-        return Response(student_row(get_object_or_404(licence_students(), pk=identifier)),
+        return Response(student_row(get_object_or_404(scope_queryset(licence_students(), request), pk=identifier)),
                         headers={"Cache-Control": "no-store"})
 
     @transaction.atomic
     def patch(self, request, identifier):
-        student = get_object_or_404(Student, pk=identifier)
+        student = get_object_or_404(scope_queryset(Student.objects.all(), request), pk=identifier)
         record, _ = LicenceRecord.objects.get_or_create(student=student)
         serializer = LicenceRecordSerializer(record, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -197,6 +198,7 @@ def document_response(student_id, kind):
 
 class LicenceDownloadAPIView(APIView):
     def get(self, request, identifier, kind):
+        get_object_or_404(scope_queryset(Student.objects.all(), request), pk=identifier)
         return document_response(identifier, kind)
 
 

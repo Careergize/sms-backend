@@ -18,7 +18,7 @@ class VehicleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vehicle
-        fields = ("id", "registration", "name", "branch", "branch_name", "kind", "status", "odometer")
+        fields = ("id", "registration", "name", "branch", "branch_name", "kind", "status", "odometer", "insurance_expiry", "pollution_expiry")
 
     def validate_registration(self, value):
         registration = value.upper()

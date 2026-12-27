@@ -1,3 +1,4 @@
+from accounts.scope import scope_queryset, validate_scope
 from accounts.roles import staff_role
 from rest_framework import serializers, status
 from rest_framework.response import Response
@@ -25,7 +26,7 @@ class StudentMessageCollectionAPIView(APIView):
     throttle_scope = "student_messages"
 
     def get(self, request):
-        messages = StudentMessage.objects.select_related("student")
+        messages = scope_queryset(StudentMessage.objects.select_related("student"), request)
         if staff_role(request.user) != "manager":
             messages = messages.filter(sender=request.user)
         return Response(StudentMessageSerializer(messages[:100], many=True).data, headers={"Cache-Control": "no-store"})
@@ -33,5 +34,6 @@ class StudentMessageCollectionAPIView(APIView):
     def post(self, request):
         serializer = StudentMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        validate_scope(serializer.validated_data, request)
         serializer.save(sender=request.user, sender_name=(request.user.get_full_name() or request.user.get_username())[:150], sender_role=staff_role(request.user))
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers={"Cache-Control": "no-store"})

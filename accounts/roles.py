@@ -31,6 +31,12 @@ class StaffRolePermission(BasePermission):
         if finance:
             return False
         if role == "reception":
+            from .scope import reception_branch, scope_queryset
+            reception_branch(request)
+            if getattr(view, "queryset", None) is not None:
+                view.queryset = scope_queryset(view.queryset.all(), request)
+            if path.startswith("/api/branches/") and request.method not in SAFE_METHODS:
+                return False
             if path == "/api/students/" and "payment" in request.query_params:
                 return False
             if path == "/api/dashboard/":

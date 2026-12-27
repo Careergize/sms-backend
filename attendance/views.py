@@ -13,6 +13,7 @@ from instructors.models import Instructor
 from lessons.models import Lesson
 from students.models import Student
 
+from accounts.scope import scope_queryset, reception_branch
 from .models import Attendance
 from .serializers import AttendanceMark, AttendanceQuery, TrainingPlanUpdate
 
@@ -42,7 +43,7 @@ def lesson_marks(person_ids, start, end):
     return marks
 
 
-def training_totals(people):
+def training_totals(people, request=None):
     now = timezone.now()
     ids = {person.pk for person in people}
     def blank(planned):
@@ -58,6 +59,7 @@ def training_totals(people):
             {"course": code, "label": dict(Student.Course.choices)[code], **blank(value)} for code, value in plans.items()
         ], "unassigned": blank(None)}
     lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids) | Q(student_attendance__student_id__in=ids)).distinct().select_related("vehicle_reservation__vehicle").prefetch_related("students", "student_attendance")
+    lessons = scope_queryset(lessons, request)
     for lesson in lessons:
         members = ({person.pk for person in lesson.students.all()} | {lesson.student_id} | {mark.student_id for mark in lesson.student_attendance.all()}) & ids
         for person_id in members:
@@ -92,7 +94,7 @@ class AttendanceAPIView(APIView):
         query.is_valid(raise_exception=True)
         filters = query.validated_data
         selected_date = filters["date"]
-        branch = filters.get("branch")
+        branch = reception_branch(request) or filters.get("branch")
         branch_active = filters.get("branch_active")
         model, role, joined_field = PEOPLE[filters["kind"]]
         role_id = f"{role}_id"
@@ -114,6 +116,7 @@ class AttendanceAPIView(APIView):
         if branch:
             recorded_people = entries.filter(branch_id=branch).values(role_id)
             people = (people.filter(branch_id=branch) | people.filter(pk__in=recorded_people))
+        people = scope_queryset(people, request)
         people = list(people.select_related("branch").order_by("branch_id", "name", "pk"))
         ids = [person.pk for person in people]
         recorded = {
@@ -123,7 +126,7 @@ class AttendanceAPIView(APIView):
         }
         inferred = lesson_marks(ids, start, end) if role == "student" else {}
 
-        training = training_totals(people) if role == "student" else {}
+        training = training_totals(people, request) if role == "student" else {}
         rows = []
         for person in people:
             marks = {}
@@ -153,7 +156,7 @@ class AttendanceAPIView(APIView):
         if request.data.get("action") == "training-plan":
             plan = TrainingPlanUpdate(data=request.data)
             plan.is_valid(raise_exception=True)
-            person = get_object_or_404(Student, pk=plan.validated_data["person"])
+            person = get_object_or_404(scope_queryset(Student.objects.all(), request), pk=plan.validated_data["person"])
             if "course_plans" in plan.validated_data:
                 values = plan.validated_data["course_plans"]
                 if set(values) != set(person.course_codes):
@@ -172,7 +175,7 @@ class AttendanceAPIView(APIView):
         mark.is_valid(raise_exception=True)
         values = mark.validated_data
         model, role, joined_field = PEOPLE[values["kind"]]
-        person = get_object_or_404(model, pk=values["person"])
+        person = get_object_or_404(scope_queryset(model.objects.all(), request), pk=values["person"])
         if values["date"] < getattr(person, joined_field):
             raise ValidationError({"date": "Attendance cannot be marked before the joining date."})
         record, _ = Attendance.objects.update_or_create(

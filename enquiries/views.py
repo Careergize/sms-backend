@@ -4,6 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
+from accounts.scope import scope_queryset, validate_scope
 from accounts.roles import StaffRolePermission
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -58,8 +59,9 @@ class RegistrationApprovalAPIView(CollectionAPIView):
         fields.fields["course"] = serializers.ChoiceField(choices=Student.Course.choices, required=False)
         fields.fields["courses"] = serializers.ListField(child=serializers.ChoiceField(choices=Student.Course.choices), required=False, allow_empty=False, max_length=len(Student.Course.values))
         fields.is_valid(raise_exception=True)
+        validate_scope(fields.validated_data, request)
         assign_courses(fields.validated_data)
-        pending = Enquiry.objects.filter(
+        pending = scope_queryset(Enquiry.objects.all(), request).filter(
             pk=identifier, status__in=[Enquiry.Status.NEW, Enquiry.Status.CONTACTED],
             message__startswith="Student registration request\n",
         )
@@ -87,7 +89,7 @@ class RegistrationRejectionAPIView(APIView):
         fields = serializers.Serializer(data=request.data)
         fields.fields["reason"] = serializers.CharField(max_length=1000, allow_blank=False, trim_whitespace=True)
         fields.is_valid(raise_exception=True)
-        pending = Enquiry.objects.filter(
+        pending = scope_queryset(Enquiry.objects.all(), request).filter(
             pk=identifier, status__in=[Enquiry.Status.NEW, Enquiry.Status.CONTACTED],
             message__startswith="Student registration request\n",
         )
@@ -101,8 +103,8 @@ class RegistrationAccessAPIView(APIView):
 
     @transaction.atomic
     def post(self, request, identifier):
-        enquiry = Enquiry.objects.filter(pk=identifier, status=Enquiry.Status.CLOSED).first()
-        student = Student.objects.select_for_update().filter(registration_id=identifier).first()
+        enquiry = scope_queryset(Enquiry.objects.all(), request).filter(pk=identifier, status=Enquiry.Status.CLOSED).first()
+        student = scope_queryset(Student.objects.select_for_update(), request).filter(registration_id=identifier).first()
         if enquiry is None or student is None:
             return Response({"detail": "No approved student was found."}, status=status.HTTP_404_NOT_FOUND)
         birth_date = student.birth_date or registration_birth_date(enquiry.message)

@@ -4,10 +4,11 @@ from .fuel import FuelCollectionAPIView, FuelDetailAPIView
 
 from .views import (
     AssignmentCollectionAPIView, AssignmentDetailAPIView, MaintenanceCollectionAPIView, MaintenanceDetailAPIView,
-    ReservationCollectionAPIView, ReservationDetailAPIView, ServiceBillAPIView, VehicleCollectionAPIView, VehicleDetailAPIView,
+    ReservationCollectionAPIView, ReservationDetailAPIView, ServiceBillAPIView, VehicleCollectionAPIView, VehicleDetailAPIView, VehicleExpiryAPIView,
 )
 
 urlpatterns = [
+    path("expiries/", VehicleExpiryAPIView.as_view()),
     path("", VehicleCollectionAPIView.as_view()),
     path("<int:identifier>/", VehicleDetailAPIView.as_view()),
     path("assignments/", AssignmentCollectionAPIView.as_view()),

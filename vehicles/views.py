@@ -89,3 +89,25 @@ class ServiceBillAPIView(APIView):
         response["Cache-Control"] = "no-store"
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+class VehicleExpiryAPIView(APIView):
+    def get(self, request):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.roles import staff_role
+        if staff_role(request.user) != "manager":
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Vehicle expiry notifications are available to managers only.")
+        today = timezone.localdate()
+        end = today + timedelta(days=30)
+        vehicles = Vehicle.objects.filter(Q(insurance_expiry__lte=end) | Q(pollution_expiry__lte=end)).select_related("branch").order_by("branch_id", "registration")
+        rows = []
+        for vehicle in vehicles:
+            for kind, expiry in (("Insurance", vehicle.insurance_expiry), ("Pollution certificate", vehicle.pollution_expiry)):
+                if expiry and expiry <= end:
+                    rows.append({"vehicle": vehicle.registration, "branch": vehicle.branch.name, "kind": kind,
+                                 "expiry": expiry, "status": "Expired" if expiry < today else "Due soon",
+                                 "days_remaining": (expiry - today).days})
+        return Response({"as_of": today, "window_days": 30, "count": len(rows), "notifications": rows},
+                        headers={"Cache-Control": "no-store"})

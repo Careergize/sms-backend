@@ -321,4 +321,6 @@ class LogoutAPIView(APIView):
 
 class ProfileAPIView(APIView):
     def get(self, request):
-        return Response({"username": request.user.get_username(), "is_staff": request.user.is_staff, "role": staff_role(request.user)})
+        from .models import StaffBranch
+        branch_id = StaffBranch.objects.filter(user=request.user, branch__is_active=True).values_list("branch_id", flat=True).first() if staff_role(request.user) == "reception" else None
+        return Response({"username": request.user.get_username(), "is_staff": request.user.is_staff, "role": staff_role(request.user), "branch_id": branch_id})

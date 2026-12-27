@@ -2,6 +2,7 @@ from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.response import Response
 
+from accounts.scope import scope_queryset
 from common.views import CollectionAPIView, DetailAPIView
 
 from .models import Student
@@ -71,7 +72,7 @@ class StudentAccessAPIView(APIView):
 
         details = AccessDetails(data=request.data)
         details.is_valid(raise_exception=True)
-        student = get_object_or_404(Student.objects.select_for_update(), pk=identifier)
+        student = get_object_or_404(scope_queryset(Student.objects.select_for_update(), request), pk=identifier)
         supplied = details.validated_data.get("birth_date")
         if supplied and student.birth_date and supplied != student.birth_date:
             raise serializers.ValidationError({"birth_date": "The date of birth does not match the student record."})

@@ -28,6 +28,9 @@ class StaffRoleTests(TestCase):
         if role != "unassigned":
             group, _ = Group.objects.get_or_create(name=role.title())
             user.groups.add(group)
+        if role == "reception":
+            from accounts.models import StaffBranch
+            StaffBranch.objects.create(user=user, branch=self.student.branch)
         self.client.force_authenticate(user)
         return user
 

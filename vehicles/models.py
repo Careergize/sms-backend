@@ -19,6 +19,8 @@ class Vehicle(models.Model):
     kind = models.CharField(max_length=12, choices=Kind)
     status = models.CharField(max_length=12, choices=Status, default=Status.ACTIVE)
     odometer = models.PositiveIntegerField(default=0)
+    insurance_expiry = models.DateField(null=True, blank=True)
+    pollution_expiry = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ("registration",)

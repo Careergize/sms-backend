@@ -16,6 +16,8 @@ class ResourceAPIView(APIView):
 
     def save(self, serializer):
         serializer.is_valid(raise_exception=True)
+        from accounts.scope import validate_scope
+        validate_scope(serializer.validated_data, self.request)
         try:
             with transaction.atomic():
                 serializer.save()

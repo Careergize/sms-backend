@@ -6,6 +6,7 @@ from django.core import signing
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from accounts.models import StaffBranch
 from accounts.views import STUDENT_SESSION_SALT, student_session_stamp
 from branches.models import Branch
 from .models import Student, StudentMessage
@@ -29,6 +30,8 @@ class StudentMessageTests(TestCase):
     def test_all_staff_roles_can_send_an_individual_private_message(self):
         for role in ("manager", "instructor", "reception"):
             sender = self.user(role)
+            if role == "reception":
+                StaffBranch.objects.create(user=sender, branch=self.student.branch)
             self.staff.force_authenticate(sender)
             response = self.staff.post("/api/students/messages/", {"student": self.student.pk, "title": "Fee payment pending", "body": "Please contact the office.", "sender_name": "Spoofed"}, format="json")
             self.assertEqual(response.status_code, 201, response.data)
