@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from reports.assistant_pdf import AssistantPdfAPIView
+from payroll.views import PayrollAPIView
 
 def health_check(request):
     return JsonResponse({"status": "ok", "service": "SMS API"})
@@ -17,6 +18,7 @@ urlpatterns = [
     path("api/instructors/", include("instructors.urls")),
     path("api/lessons/", include("lessons.urls")),
     path("api/attendance/", include("attendance.urls")),
+    path("api/payroll/", PayrollAPIView.as_view()),
     path("api/staff-attendance/", include("attendance.staff_urls")),
     path("api/vehicles/", include("vehicles.urls")),
     path("api/assistant/pdf/", AssistantPdfAPIView.as_view()),

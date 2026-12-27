@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "instructors",
     "lessons",
     "attendance",
+    "payroll",
     "vehicles",
     "enquiries",
     "reports",
