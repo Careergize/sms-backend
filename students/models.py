@@ -106,6 +106,7 @@ class LicenceRecord(models.Model):
         COMPLETED = "completed", "Completed"
 
     student = models.OneToOneField(Student, on_delete=models.CASCADE, related_name="licence_record")
+    form14_parent_name = models.CharField(max_length=120, blank=True)
     office = models.CharField(max_length=180, blank=True)
     coordinator = models.CharField(max_length=120, blank=True)
     admission_date = models.DateField(null=True, blank=True)

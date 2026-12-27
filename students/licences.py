@@ -10,7 +10,7 @@ from django.utils.html import escape
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -105,6 +105,7 @@ def student_row(student):
     return {
         "id": student.pk, "name": student.name, "code": student.code, "phone": student.phone,
         "birth_date": student.birth_date,
+        "address": student.address, "guardian_name": student.guardian_name,
         "branch": student.branch.name, "branch_code": student.branch_id, "course": student.course, "courses": student.course_codes,
         "course_label": student.course_names, "enrolled_on": student.enrolled_on,
         "instructor": student.instructor.name if student.instructor else None, **licence_data(student),
@@ -203,12 +204,67 @@ class LicenceDownloadAPIView(APIView):
         return document_response(identifier, kind)
 
 
+class LicenceForm14APIView(APIView):
+    def get(self, request, identifier):
+        student = get_object_or_404(scope_queryset(licence_students(), request), pk=identifier)
+        return form14_pdf(student)
+
+
 def attachment(buffer, filename, content_type):
     buffer.seek(0)
     response = FileResponse(buffer, filename=filename, as_attachment=True, content_type=content_type)
     response["Cache-Control"] = "no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+def form14_pdf(student):
+    record = getattr(student, "licence_record", None) or LicenceRecord(student=student)
+    course_labels = dict(Student.Course.choices)
+    course = ", ".join(course_labels.get(code, code) for code in student.course_codes)
+    completion = record.practice_completed_on
+    test_passed = record.dl_test_date if record.dl_result == LicenceRecord.Result.PASSED else None
+    licence_details = " · ".join(str(value) for value in (record.dl_number, record.dl_issue_date, record.office) if value) or ""
+    styles = getSampleStyleSheet()
+    normal = styles["BodyText"]
+    normal.fontSize, normal.leading = 9, 12
+    label = styles["BodyText"]
+    label.fontName = "Helvetica-Bold"
+    label.fontSize, label.leading = 9, 12
+    def cell(value, style=normal):
+        return Paragraph(escape(str(value or "")).replace("\n", "<br/>"), style)
+
+    rows = [
+        [cell("1. Enrolment Number", label), cell(student.code)],
+        [cell("2. Name of trainee", label), cell(student.name)],
+        [cell("3. Son / Wife / Daughter of", label), cell(record.form14_parent_name or student.guardian_name)],
+        [cell("4. Permanent address", label), cell(student.address)],
+        [cell("5. Date of birth", label), cell(student.birth_date)],
+        [cell("6. Class of vehicles trained", label), cell(course)],
+        [cell("7. Date of enrolment", label), cell(record.admission_date or student.enrolled_on)],
+        [cell("8. Learner's licence number and expiry", label), cell(" · ".join(str(value) for value in (record.ll_number, record.ll_expiry_date) if value))],
+        [cell("9. Course completion date", label), cell(completion)],
+        [cell("10. Date passed driving test", label), cell(test_passed)],
+        [cell("11. Driving licence number, issue date and licensing authority", label), cell(licence_details)],
+        [cell("12. Remarks", label), cell(record.remarks)],
+        [cell("13. Signature of licence holder / instructor", label), cell("\n\n")],
+    ]
+    table = Table(rows, colWidths=[220, 320], rowHeights=[34, 36, 36, 62, 32, 38, 32, 38, 32, 32, 48, 58, 55])
+    table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#526174")),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f4f8")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+    ]))
+    buffer = BytesIO()
+    story = [Paragraph("SMS DRIVING SCHOOL", styles["Title"]),
+             Paragraph("Recognised by Government · Vanchiyoor–Pattoor Road, Trivandrum – 695035 · Ph: 9846024345, 9495564345", normal),
+             Spacer(1, 10), Paragraph("FORM 14", styles["Heading1"]),
+             Paragraph("[See rule 27(a)] · Register showing the enrolment of trainee(s) in the driving school establishment", normal),
+             Paragraph(f"Register for the year: {student.enrolled_on.year}    Student photograph: attach in the box", normal),
+             Spacer(1, 8), table]
+    SimpleDocTemplate(buffer, pagesize=A4, leftMargin=32, rightMargin=32, topMargin=28, bottomMargin=28).build(story)
+    return attachment(buffer, f"form-14-{student.code}.pdf", "application/pdf")
 
 
 def export_register(rows, extension):
