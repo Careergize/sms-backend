@@ -44,7 +44,9 @@ class StaffRolePermission(BasePermission):
             if request.method not in SAFE_METHODS and path.startswith("/api/students/"):
                 if {"total_fee", "amount_paid", "payment", "pending_amount", "payment_proofs"} & set(request.data):
                     return False
-            return path.startswith(("/api/branches/", "/api/students/", "/api/instructors/", "/api/lessons/", "/api/attendance/", "/api/vehicles/", "/api/enquiries/", "/api/catalog/"))
+            return path == "/api/staff-attendance/" or path.startswith(("/api/branches/", "/api/students/", "/api/instructors/", "/api/lessons/", "/api/attendance/", "/api/vehicles/", "/api/enquiries/", "/api/catalog/"))
+        if path == "/api/staff-attendance/":
+            return True
         if request.method in SAFE_METHODS:
             return path.startswith(("/api/lessons/", "/api/attendance/", "/api/vehicles/")) or path in (
                 "/api/students/", "/api/instructors/", "/api/branches/",

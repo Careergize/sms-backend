@@ -17,6 +17,7 @@ urlpatterns = [
     path("api/instructors/", include("instructors.urls")),
     path("api/lessons/", include("lessons.urls")),
     path("api/attendance/", include("attendance.urls")),
+    path("api/staff-attendance/", include("attendance.staff_urls")),
     path("api/vehicles/", include("vehicles.urls")),
     path("api/assistant/pdf/", AssistantPdfAPIView.as_view()),
     path("api/enquiries/", include("enquiries.urls")),
