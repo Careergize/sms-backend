@@ -58,6 +58,20 @@ class AwarenessCompletionTests(TestCase):
         self.assertEqual(self.client.post(self.path, {"completed": True}, format="json").status_code, 401)
         self.assertFalse(LicenceRecord.objects.exists())
 
+    def test_student_can_change_awareness_status_in_both_directions(self):
+        path = "/api/auth/student-portal/?action=awareness-status"
+        self.assertEqual(self.client.post(path, {"completed": True}, format="json").status_code, 204)
+        record = LicenceRecord.objects.get(student=self.student)
+        self.assertEqual(record.awareness_completed_on, timezone.localdate())
+        self.assertEqual(self.client.post(path, {"completed": False, "student": self.other.pk}, format="json").status_code, 204)
+        record.refresh_from_db()
+        self.assertIsNone(record.awareness_completed_on)
+        self.assertFalse(LicenceRecord.objects.filter(student=self.other).exists())
+        self.assertEqual(licence_data(self.student)["record"]["awareness_completed_on"], None)
+        self.assertEqual(self.client.post(path, {}, format="json").status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.client.post(path, {"completed": False}, format="json").status_code, 401)
+
     def test_staff_register_tracks_and_filters_completion_with_branch_scope(self):
         self.assertEqual(self.client.post(self.path, {"completed": True}, format="json").status_code, 204)
         other_branch = Branch.objects.create(code="elsewhere", name="Other branch")

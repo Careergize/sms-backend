@@ -272,6 +272,20 @@ class StudentPortalAPIView(APIView):
         student = self.student(request)
         if student is None:
             return Response(status=status.HTTP_401_UNAUTHORIZED)
+        if request.query_params.get("action") == "awareness-status":
+            class AwarenessStatusFields(serializers.Serializer):
+                completed = serializers.BooleanField()
+
+            fields = AwarenessStatusFields(data=request.data)
+            fields.is_valid(raise_exception=True)
+            record, _ = LicenceRecord.objects.get_or_create(student=student)
+            if fields.validated_data["completed"]:
+                LicenceRecord.objects.filter(pk=record.pk, awareness_completed_on__isnull=True).update(
+                    awareness_completed_on=timezone.localdate(), updated_at=timezone.now(),
+                )
+            else:
+                LicenceRecord.objects.filter(pk=record.pk).update(awareness_completed_on=None, updated_at=timezone.now())
+            return Response(status=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
         if request.query_params.get("action") == "awareness-complete":
             class AwarenessFields(serializers.Serializer):
                 completed = serializers.BooleanField()
