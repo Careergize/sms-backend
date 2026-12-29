@@ -1,11 +1,14 @@
 from datetime import date, timedelta
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core import signing
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.views import STUDENT_SESSION_SALT, student_session_stamp
+from accounts.models import StaffBranch
 from branches.models import Branch
 from students.models import LicenceRecord, Student
 from students.licences import LicenceRecordSerializer, licence_data
@@ -54,3 +57,23 @@ class AwarenessCompletionTests(TestCase):
         self.client.credentials()
         self.assertEqual(self.client.post(self.path, {"completed": True}, format="json").status_code, 401)
         self.assertFalse(LicenceRecord.objects.exists())
+
+    def test_staff_register_tracks_and_filters_completion_with_branch_scope(self):
+        self.assertEqual(self.client.post(self.path, {"completed": True}, format="json").status_code, 204)
+        other_branch = Branch.objects.create(code="elsewhere", name="Other branch")
+        Student.objects.create(code="outside", name="Outside", branch=other_branch, course="manual", enrolled_on=date.today())
+        reception = get_user_model().objects.create_user(username="desk", is_staff=True)
+        reception.groups.add(Group.objects.get_or_create(name="Reception")[0])
+        StaffBranch.objects.create(user=reception, branch=self.student.branch)
+        staff = APIClient()
+        staff.force_authenticate(reception)
+        endpoint = "/api/students/licences/"
+        data = staff.get(endpoint).data
+        self.assertEqual(data["summary"]["awareness_completed"], 1)
+        self.assertEqual(data["summary"]["awareness_pending"], 1)
+        completed = staff.get(endpoint, {"awareness": "completed"}).data["rows"]
+        pending = staff.get(endpoint, {"awareness": "pending"}).data["rows"]
+        self.assertEqual([row["id"] for row in completed], [self.student.pk])
+        self.assertEqual([row["id"] for row in pending], [self.other.pk])
+        self.assertEqual(completed[0]["record"]["awareness_completed_on"], timezone.localdate().isoformat())
+        self.assertEqual(staff.get(endpoint, {"awareness": "invalid"}).status_code, 400)

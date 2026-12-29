@@ -57,6 +57,7 @@ class LicenceFilters(serializers.Serializer):
     status = serializers.ChoiceField(choices=list(STATUS_LABELS), required=False, allow_blank=True)
     ll_result = serializers.ChoiceField(choices=LicenceRecord.Result.values, required=False, allow_blank=True)
     dl_result = serializers.ChoiceField(choices=LicenceRecord.Result.values, required=False, allow_blank=True)
+    awareness = serializers.ChoiceField(choices=("pending", "completed"), required=False, allow_blank=True)
     application_from = serializers.DateField(required=False)
     application_to = serializers.DateField(required=False)
     test_from = serializers.DateField(required=False)
@@ -124,6 +125,9 @@ def date_in_range(values, start, end):
 
 def matches(row, filters):
     record = row["record"]
+    awareness = "completed" if record["awareness_completed_on"] else "pending"
+    if filters.get("awareness") and filters["awareness"] != awareness:
+        return False
     search = filters.get("q", "").casefold()
     if search and not any(search in row[key].casefold() for key in ("name", "code", "phone")):
         return False
@@ -148,7 +152,15 @@ class LicenceRegisterAPIView(APIView):
         form.is_valid(raise_exception=True)
         filters = form.validated_data
         rows = [student_row(student) for student in scope_queryset(licence_students(), request)]
-        summary = {"total": len(rows), **{key: 0 for key in STATUS_LABELS}}
+        awareness_scope = [
+            row for row in rows
+            if (not filters.get("branch") or row["branch_code"] == filters["branch"])
+            and (not filters.get("course") or filters["course"] in row["courses"])
+            and matches(row, {key: value for key, value in filters.items() if key != "awareness"})
+        ]
+        completed = sum(bool(row["record"]["awareness_completed_on"]) for row in awareness_scope)
+        summary = {"total": len(rows), "awareness_completed": completed, "awareness_pending": len(awareness_scope) - completed,
+                   **{key: 0 for key in STATUS_LABELS}}
         for row in rows:
             for key in row["statuses"]:
                 summary[key] += 1

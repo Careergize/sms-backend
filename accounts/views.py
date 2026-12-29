@@ -2,11 +2,13 @@ from django.db.models import Q
 from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
-from secrets import token_urlsafe
+from secrets import randbelow
+import re
+import unicodedata
 
 from django.contrib.auth import authenticate
 from django.core import signing
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from rest_framework import serializers, status
@@ -19,24 +21,39 @@ from lessons.models import Lesson, LessonAvailability
 from students.licences import document_response, licence_data, licence_students, validate_document
 from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student, StudentMessage
 from .roles import staff_role
+from .models import StudentLoginAttempt
 
 
 def access_code_digest(code):
+    if re.fullmatch(r"[A-Za-z]{1,16}[0-9]{4}", code):
+        return salted_hmac("accounts.student-short-code", code.lower(), algorithm="sha256").hexdigest()
     return sha256(code.encode("utf-8")).hexdigest()
 
 
 def issue_student_access(student, birth_date):
-    code = token_urlsafe(18)
-    student.birth_date = birth_date
-    student.access_code_digest = access_code_digest(code)
-    student.save(update_fields=["birth_date", "access_code_digest"])
-    return code
+    first_name = unicodedata.normalize("NFKD", student.name.split()[0] if student.name.split() else "Student")
+    prefix = re.sub(r"[^A-Za-z]", "", first_name.encode("ascii", "ignore").decode())[:16].title() or "Student"
+    previous_digest = student.access_code_digest
+    for _ in range(100):
+        code = f"{prefix}{randbelow(10000):04d}"
+        digest = access_code_digest(code)
+        if digest == previous_digest:
+            continue
+        try:
+            with transaction.atomic():
+                student.birth_date = birth_date
+                student.access_code_digest = digest
+                student.save(update_fields=["birth_date", "access_code_digest"])
+            return code
+        except IntegrityError:
+            continue
+    raise RuntimeError("Unable to issue a unique student access code. Please try again.")
 
 
 class StudentLoginSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=120)
     birth_date = serializers.DateField()
-    access_code = serializers.RegexField(r"\A[A-Za-z0-9_-]{24}\Z", max_length=24, write_only=True)
+    access_code = serializers.RegexField(r"\A(?:[A-Za-z]{1,16}[0-9]{4}|[A-Za-z0-9_-]{24})\Z", max_length=24, write_only=True)
 
 
 STUDENT_SESSION_SALT = "accounts.student-portal"
@@ -68,14 +85,44 @@ class StudentLoginAPIView(APIView):
         serializer = StudentLoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         credentials = serializer.validated_data
+        if len(credentials["access_code"]) != 24:
+            identity = salted_hmac(
+                "accounts.student-login-attempt",
+                " ".join(credentials["name"].casefold().split()) + "|" + credentials["birth_date"].isoformat(),
+                algorithm="sha256",
+            ).hexdigest()
+            with transaction.atomic():
+                now = timezone.now()
+                attempt, _ = StudentLoginAttempt.objects.select_for_update().get_or_create(
+                    identity_hash=identity, defaults={"window_started": now},
+                )
+                if now - attempt.window_started >= timedelta(minutes=15):
+                    attempt.failures = 0
+                    attempt.window_started = now
+                if attempt.failures >= 5:
+                    return Response({"detail": "Too many attempts. Try again in 15 minutes."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+                student = self.find_student(credentials)
+                if student is None:
+                    attempt.failures += 1
+                    attempt.save(update_fields=["failures", "window_started"])
+                    return Response({"detail": "Invalid student credentials."}, status=status.HTTP_401_UNAUTHORIZED)
+                attempt.delete()
+        else:
+            student = self.find_student(credentials)
+        if student is None:
+            return Response({"detail": "Invalid student credentials."}, status=status.HTTP_401_UNAUTHORIZED)
+        session = signing.dumps([student.pk, student_session_stamp(student)], salt=STUDENT_SESSION_SALT)
+        return Response({"session": session}, headers={"Cache-Control": "no-store"})
+
+    @staticmethod
+    def find_student(credentials):
         student = Student.objects.select_related("branch").filter(
             access_code_digest=access_code_digest(credentials["access_code"]),
             birth_date=credentials["birth_date"],
         ).first()
         if student is None or " ".join(student.name.casefold().split()) != " ".join(credentials["name"].casefold().split()):
-            return Response({"detail": "Invalid student credentials."}, status=status.HTTP_401_UNAUTHORIZED)
-        session = signing.dumps([student.pk, student_session_stamp(student)], salt=STUDENT_SESSION_SALT)
-        return Response({"session": session}, headers={"Cache-Control": "no-store"})
+            return None
+        return student
 
 
 class StudentPortalAPIView(APIView):
