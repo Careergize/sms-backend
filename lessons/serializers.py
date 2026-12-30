@@ -91,6 +91,10 @@ class LessonSerializer(serializers.ModelSerializer):
         if marking_student is not None and approving_student is not None:
             raise serializers.ValidationError("Mark or approve one student's attendance at a time.")
         if marking_student is not None:
+            from accounts.roles import staff_role
+            request = self.context.get("request")
+            if request and staff_role(request.user) != "manager":
+                raise serializers.ValidationError({"attendance_student": "Students mark attendance and instructors approve it."})
             if self.instance is None or attendance is None:
                 raise serializers.ValidationError({"attendance_student": "Choose an existing lesson and an attendance status."})
             if marking_student not in {person.pk for person in participants}:
@@ -190,8 +194,8 @@ class LessonSerializer(serializers.ModelSerializer):
                 approved_at=None, approved_by=None)
         if approving_student is not None:
             mark = LessonStudentAttendance.objects.filter(lesson=instance, student_id=approving_student).first()
-            if mark is None or mark.attendance not in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
-                raise serializers.ValidationError({"approve_attendance_student": "Only Present or Late attendance can be approved."})
+            if mark is None or mark.attendance not in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE, Lesson.Attendance.ABSENT):
+                raise serializers.ValidationError({"approve_attendance_student": "Mark attendance before approving it."})
             if instance.starts_at > timezone.now():
                 raise serializers.ValidationError({"approve_attendance_student": "Attendance can be approved after the lesson starts."})
             mark.approved_at = timezone.now()

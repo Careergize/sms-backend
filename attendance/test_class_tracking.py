@@ -1,4 +1,6 @@
 from datetime import timedelta
+from unittest.mock import patch
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -6,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from branches.models import Branch
+from accounts.views import StudentPortalAPIView
 from instructors.models import Instructor
 from lessons.models import Lesson, LessonStudentAttendance
 from lessons.serializers import LessonSerializer
@@ -59,3 +62,35 @@ class ClassTrackingTests(TestCase):
         self.assertTrue(TrainingPlanUpdate(data=data).is_valid())
         data["class_type_plans"]["manual"]["h"] = 6
         self.assertFalse(TrainingPlanUpdate(data=data).is_valid())
+
+    def test_student_marks_and_instructor_approves(self):
+        view = StudentPortalAPIView.as_view()
+        data = {"lesson": self.lesson.pk, "starts_at": self.lesson.starts_at.isoformat(),
+                "attendance": "present", "class_course": "manual", "class_type": "h"}
+        with patch.object(StudentPortalAPIView, "student", return_value=self.student):
+            response = view(self.factory.post("/api/auth/student-portal/?action=attendance", data, format="json"))
+        self.assertEqual(response.status_code, 204)
+        mark = LessonStudentAttendance.objects.get(lesson=self.lesson, student=self.student)
+        self.assertEqual((mark.course, mark.class_type, mark.approved), ("manual", "h", False))
+        self.assertEqual(training_totals([self.student])[self.student.pk]["completed"], 0)
+        serializer = LessonSerializer(self.lesson, data={"approve_attendance_student": self.student.pk},
+            partial=True, context={"request": SimpleNamespace(user=self.user)})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+        mark.refresh_from_db()
+        self.assertTrue(mark.approved)
+        self.assertEqual(training_totals([self.student])[self.student.pk]["completed"], 1)
+        with patch.object(StudentPortalAPIView, "student", return_value=self.student):
+            response = view(self.factory.post("/api/auth/student-portal/?action=attendance", data, format="json"))
+        self.assertEqual(response.status_code, 400)
+
+    def test_student_cannot_mark_future_or_unenrolled_course(self):
+        data = {"lesson": self.lesson.pk, "starts_at": self.lesson.starts_at.isoformat(),
+                "attendance": "present", "class_course": "automatic", "class_type": "road"}
+        with patch.object(StudentPortalAPIView, "student", return_value=self.student):
+            view = StudentPortalAPIView.as_view()
+            self.assertEqual(view(self.factory.post("/?action=attendance", data, format="json")).status_code, 400)
+            self.lesson.starts_at = timezone.now() + timedelta(days=1)
+            self.lesson.save()
+            data.update(starts_at=self.lesson.starts_at.isoformat(), attendance="absent")
+            self.assertEqual(view(self.factory.post("/?action=attendance", data, format="json")).status_code, 400)

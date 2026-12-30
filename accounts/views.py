@@ -17,7 +17,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from lessons.models import Lesson, LessonAvailability
+from lessons.models import Lesson, LessonAvailability, LessonStudentAttendance
 from students.licences import document_response, licence_data, licence_students, validate_document
 from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student, StudentMessage
 from .roles import staff_role
@@ -205,6 +205,12 @@ class StudentPortalAPIView(APIView):
                 "learner_count": lesson.learner_count,
                 "attendance": lesson.attendance_for(student.pk),
                 "attendance_approved": approved(lesson),
+                "can_mark_attendance": lesson.starts_at <= now and not approved(lesson) and (
+                    lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED or
+                    any(m.student_id == student.pk and not m.approved for m in lesson.student_attendance.all())),
+                "class_courses": [{"code": code, "label": dict(Student.Course.choices)[code]} for code in student.course_codes
+                    if not reservation or code == reservation.vehicle.kind or
+                    (reservation.vehicle.kind == "two-wheeler" and code.startswith("two-wheeler"))],
             }
 
         upcoming_ids = {lesson.pk for lesson in lessons}
@@ -271,6 +277,50 @@ class StudentPortalAPIView(APIView):
         student = self.student(request)
         if student is None:
             return Response(status=status.HTTP_401_UNAUTHORIZED)
+        if request.query_params.get("action") == "attendance":
+            class AttendanceFields(serializers.Serializer):
+                lesson = serializers.IntegerField(min_value=1)
+                starts_at = serializers.DateTimeField()
+                attendance = serializers.ChoiceField(choices=(Lesson.Attendance.PRESENT, Lesson.Attendance.ABSENT))
+                class_course = serializers.ChoiceField(choices=Student.Course.choices, required=False)
+                class_type = serializers.ChoiceField(choices=LessonStudentAttendance.ClassType.choices, required=False)
+            fields = AttendanceFields(data=request.data)
+            fields.is_valid(raise_exception=True)
+            values = fields.validated_data
+            lesson = Lesson.objects.select_for_update().filter(pk=values["lesson"]).first()
+            if lesson is None or not (lesson.student_id == student.pk or lesson.students.filter(pk=student.pk).exists()):
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            if lesson.starts_at != values["starts_at"] or lesson.starts_at > timezone.now():
+                raise serializers.ValidationError("Attendance can be marked after the lesson starts. Refresh the schedule.")
+            course, class_type = "", ""
+            if values["attendance"] == Lesson.Attendance.PRESENT:
+                course = values.get("class_course", "")
+                if not course and len(student.course_codes) == 1:
+                    course = student.course_codes[0]
+                if course not in student.course_codes:
+                    raise serializers.ValidationError({"class_course": "Choose one of your enrolled courses."})
+                reservation = getattr(lesson, "vehicle_reservation", None)
+                if reservation and not (course == reservation.vehicle.kind or
+                        (reservation.vehicle.kind == "two-wheeler" and course.startswith("two-wheeler"))):
+                    raise serializers.ValidationError({"class_course": "Choose the course matching this lesson's vehicle."})
+                class_type = values.get("class_type", "")
+                if course in ("manual", "automatic"):
+                    if class_type not in ("road", "h"):
+                        raise serializers.ValidationError({"class_type": "Choose Road or H class."})
+                else:
+                    class_type = "general"
+            mark = LessonStudentAttendance.objects.filter(lesson=lesson, student=student).first()
+            if (mark and mark.approved) or (mark is None and lesson.attendance != Lesson.Attendance.SCHEDULED):
+                raise serializers.ValidationError("Approved attendance cannot be changed.")
+            if mark is None:
+                mark = LessonStudentAttendance.objects.create(lesson=lesson, student=student)
+            mark.attendance = values["attendance"]
+            mark.class_type = class_type
+            mark.course = course
+            mark.approved_at = None
+            mark.approved_by = None
+            mark.save(update_fields=["attendance", "class_type", "course", "approved_at", "approved_by"])
+            return Response(status=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
         if request.query_params.get("action") == "awareness-status":
             class AwarenessStatusFields(serializers.Serializer):
                 completed = serializers.BooleanField()
