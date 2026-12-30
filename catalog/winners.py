@@ -47,6 +47,12 @@ class WinnerManagerPermission(BasePermission):
         return staff_role(request.user) == "manager"
 
 
+class WinnerCollectionPermission(BasePermission):
+    def has_permission(self, request, view):
+        role = staff_role(request.user)
+        return role == "manager" or (role == "reception" and request.method in ("GET", "HEAD", "OPTIONS", "POST"))
+
+
 class WinnerSerializer(serializers.ModelSerializer):
     photo = serializers.FileField(write_only=True, required=False)
     photo_url = serializers.SerializerMethodField()
@@ -79,13 +85,20 @@ class WinnerSerializer(serializers.ModelSerializer):
 
 
 class WinnerCollectionAPIView(APIView):
-    permission_classes = [WinnerManagerPermission]
+    permission_classes = [WinnerCollectionPermission]
 
     def get(self, request):
-        return Response(WinnerSerializer(Winner.objects.defer("photo_data"), many=True).data, headers={"Cache-Control": "no-store"})
+        winners = Winner.objects.defer("photo_data")
+        if staff_role(request.user) == "reception":
+            winners = winners.filter(is_active=True)
+        return Response(WinnerSerializer(winners, many=True).data, headers={"Cache-Control": "no-store"})
 
     def post(self, request):
-        serializer = WinnerSerializer(data=request.data)
+        data = request.data
+        if staff_role(request.user) == "reception":
+            data = {key: request.data[key] for key in ("name", "caption", "photo") if key in request.data}
+            data.update(is_active=True, display_order=0)
+        serializer = WinnerSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers={"Cache-Control": "no-store"})

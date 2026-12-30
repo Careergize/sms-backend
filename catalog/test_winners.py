@@ -50,16 +50,26 @@ class WinnerTests(TestCase):
         self.assertEqual(public.get(f"/api/catalog/winners/{identifier}/photo/").status_code, 404)
         self.assertEqual(self.client.get(f"/api/catalog/winners/{identifier}/photo/").status_code, 200)
 
-    def test_only_managers_can_manage_winners(self):
+    def test_reception_can_publish_but_cannot_edit_or_delete_winners(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.create().status_code, 401)
         for role in ("Reception", "Instructor"):
             user = get_user_model().objects.create_user(username=role, is_staff=True)
             user.groups.add(Group.objects.get_or_create(name=role)[0])
             self.client.force_authenticate(user)
-            self.assertEqual(self.create().status_code, 403)
-            self.assertEqual(self.client.get("/api/catalog/winners/").status_code, 403)
-        self.assertFalse(Winner.objects.exists())
+            if role == "Instructor":
+                self.assertEqual(self.create().status_code, 403)
+                self.assertEqual(self.client.get("/api/catalog/winners/").status_code, 403)
+                continue
+            created = self.create(is_active=False, display_order=123)
+            self.assertEqual(created.status_code, 201)
+            self.assertTrue(created.data["is_active"])
+            self.assertEqual(created.data["display_order"], 0)
+            identifier = created.data["id"]
+            self.assertEqual(self.client.get("/api/catalog/winners/").status_code, 200)
+            self.assertEqual(self.client.patch(f"/api/catalog/winners/{identifier}/", {"name": "Changed"}).status_code, 403)
+            self.assertEqual(self.client.delete(f"/api/catalog/winners/{identifier}/").status_code, 403)
+            self.assertEqual(len(APIClient().get("/api/catalog/winners/public/").data), 1)
 
     def test_photos_are_required_validated_and_replaceable(self):
         self.assertEqual(self.client.post("/api/catalog/winners/", {"name": "Missing photo"}).status_code, 400)
