@@ -12,6 +12,11 @@ class PayrollProfile(models.Model):
 
 
 class PayrollPayment(models.Model):
+    class Kind(models.TextChoices):
+        SALARY = "salary", "Salary"
+        INCENTIVE = "incentive", "Incentive"
+
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.SALARY)
     profile = models.ForeignKey(PayrollProfile, on_delete=models.PROTECT, related_name="payments")
     branch = models.ForeignKey("branches.Branch", on_delete=models.PROTECT)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -22,3 +27,12 @@ class PayrollPayment(models.Model):
     notes = models.TextField(blank=True)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PayrollMonth(models.Model):
+    profile = models.ForeignKey(PayrollProfile, on_delete=models.PROTECT, related_name="salary_months")
+    month = models.DateField()
+    salary = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("profile", "month"), name="unique_payroll_profile_month")]
