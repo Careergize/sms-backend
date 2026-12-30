@@ -39,8 +39,20 @@ class TrainingPlanUpdate(serializers.Serializer):
     person = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     planned_classes = serializers.IntegerField(min_value=1, max_value=32767, allow_null=True, required=False)
     course_plans = serializers.DictField(child=serializers.IntegerField(min_value=1, max_value=32767, allow_null=True), required=False)
+    class_type_plans = serializers.DictField(required=False)
 
     def validate(self, attrs):
         if ("planned_classes" in attrs) == ("course_plans" in attrs):
             raise serializers.ValidationError("Supply either a total plan or course plans.")
+        if "class_type_plans" in attrs:
+            if "course_plans" not in attrs:
+                raise serializers.ValidationError("Class type plans require course plans.")
+            for code, split in attrs["class_type_plans"].items():
+                if code not in ("manual", "automatic") or not isinstance(split, dict) or set(split) != {"road", "h"}:
+                    raise serializers.ValidationError("Enter Road and H class plans for car courses.")
+                if any(type(value) is not int or not 0 <= value <= 32767 for value in split.values()):
+                    raise serializers.ValidationError("Class counts must be non-negative whole numbers.")
+                total = sum(split.values())
+                if not 1 <= total <= 32767 or attrs["course_plans"].get(code) != total:
+                    raise serializers.ValidationError("Road and H class counts must add up to the course total.")
         return attrs

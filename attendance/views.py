@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 
 from branches.models import Branch
 from instructors.models import Instructor
-from lessons.models import Lesson
+from lessons.models import Lesson, LessonStudentAttendance
 from students.models import Student
 
 from accounts.scope import scope_queryset, reception_branch
@@ -56,7 +56,11 @@ def training_totals(people, request=None):
             plans[person.course] = person.planned_classes
         total = sum(plans.values()) if all(value is not None for value in plans.values()) else person.planned_classes if not person.course_plans else None
         totals[person.pk] = {**blank(total), "courses": [
-            {"course": code, "label": dict(Student.Course.choices)[code], **blank(value)} for code, value in plans.items()
+            {"course": code, "label": dict(Student.Course.choices)[code], **blank(value),
+             **({"class_types": {"planned": person.class_type_plans.get(code) or
+                  ({"road": 20, "h": 5} if value in (None, 25) else None),
+                  "road": 0, "h": 0, "unclassified": 0}} if code in ("manual", "automatic") else {})}
+            for code, value in plans.items()
         ], "unassigned": blank(None)}
     lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids) | Q(student_attendance__student_id__in=ids)).distinct().select_related("vehicle_reservation__vehicle").prefetch_related("students", "student_attendance")
     lessons = scope_queryset(lessons, request)
@@ -79,10 +83,15 @@ def training_totals(people, request=None):
                 reservation = getattr(lesson, "vehicle_reservation", None)
                 kind = reservation.vehicle.kind if reservation else None
                 candidates = [course for course in row["courses"] if course["course"] == kind or (kind == "two-wheeler" and course["course"].startswith("two-wheeler"))]
+                if mark and mark.course:
+                    candidates = [course for course in row["courses"] if course["course"] == mark.course]
                 if len(row["courses"]) == 1 and not kind:
                     candidates = row["courses"]
                 target = candidates[0] if len(candidates) == 1 else row["unassigned"]
                 target[metric] += 1
+                if metric == "completed" and "class_types" in target:
+                    kind = mark.class_type if mark else ""
+                    target["class_types"][kind if kind in ("road", "h") else "unclassified"] += 1
     for row in totals.values():
         for part in [row, *row["courses"], row["unassigned"]]:
             part["remaining"] = max(part["planned"] - part["completed"], 0) if part["planned"] is not None else None
@@ -169,11 +178,12 @@ class AttendanceAPIView(APIView):
                     raise ValidationError({"course_plans": "Total planned classes cannot exceed 32767."})
                 person.course_plans = values
                 person.planned_classes = sum(values.values()) if all(value is not None for value in values.values()) else None
+                person.class_type_plans = plan.validated_data.get("class_type_plans", {})
             else:
                 if len(person.course_codes) > 1 or person.course_plans:
                     raise ValidationError({"course_plans": "Edit planned classes separately for each enrolled course."})
                 person.planned_classes = plan.validated_data["planned_classes"]
-            person.save(update_fields=["planned_classes", "course_plans"])
+            person.save(update_fields=["planned_classes", "course_plans", "class_type_plans"])
             return Response({"person": person.pk, "planned_classes": person.planned_classes, "course_plans": person.course_plans})
         mark = AttendanceMark(data=request.data)
         mark.is_valid(raise_exception=True)
@@ -188,3 +198,30 @@ class AttendanceAPIView(APIView):
             create_defaults={"branch_id": person.branch_id, "status": values["status"]},
         )
         return Response({"date": record.date, "status": record.status})
+
+
+class ClassHistoryAPIView(APIView):
+    def get(self, request, student_id):
+        student = get_object_or_404(scope_queryset(Student.objects.all(), request), pk=student_id)
+        lessons = Lesson.objects.filter(Q(student_id=student_id) | Q(students__pk=student_id) |
+            Q(student_attendance__student_id=student_id)).distinct().select_related(
+            "instructor", "vehicle_reservation__vehicle").prefetch_related("student_attendance", "students")
+        entries = []
+        for lesson in scope_queryset(lessons, request).order_by("-starts_at", "-id"):
+            mark = next((m for m in lesson.student_attendance.all() if m.student_id == student_id), None)
+            status = lesson.attendance_for(student_id)
+            reservation = getattr(lesson, "vehicle_reservation", None)
+            vehicle_kind = reservation.vehicle.kind if reservation else None
+            courses = [code for code in student.course_codes if code == vehicle_kind or
+                (vehicle_kind == "two-wheeler" and code.startswith("two-wheeler"))]
+            if mark and mark.course:
+                courses = [mark.course]
+            if not vehicle_kind and len(student.course_codes) == 1:
+                courses = student.course_codes
+            course = dict(Student.Course.choices).get(courses[0], "") if len(courses) == 1 else "Not identified"
+            approved = mark.approved if mark else status in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE)
+            entries.append({"id": lesson.pk, "date": timezone.localtime(lesson.starts_at).date().isoformat(),
+                "course": course, "class_type": mark.class_type if mark else "", "attendance": status,
+                "approved": approved, "instructor": lesson.instructor.name})
+        return Response({"student": student.pk, "name": student.name, "code": student.code, "entries": entries},
+                        headers={"Cache-Control": "no-store"})

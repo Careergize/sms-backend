@@ -51,6 +51,13 @@ class Lesson(models.Model):
 
 
 class LessonStudentAttendance(models.Model):
+    class ClassType(models.TextChoices):
+        ROAD = "road", "Road class"
+        H = "h", "H class"
+        GENERAL = "general", "General class"
+
+    class_type = models.CharField(max_length=10, choices=ClassType, blank=True, default="")
+    course = models.CharField(max_length=16, choices=Student.Course.choices, blank=True, default="")
     lesson = models.ForeignKey(Lesson, related_name="student_attendance", on_delete=models.CASCADE)
     student = models.ForeignKey(Student, related_name="lesson_attendance", on_delete=models.CASCADE)
     attendance = models.CharField(max_length=12, choices=Lesson.Attendance.choices, default=Lesson.Attendance.SCHEDULED)

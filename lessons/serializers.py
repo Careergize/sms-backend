@@ -14,13 +14,15 @@ from vehicles.models import Vehicle
 
 class LessonSerializer(serializers.ModelSerializer):
     attendance_student = serializers.IntegerField(min_value=1, required=False, write_only=True)
+    class_type = serializers.ChoiceField(choices=LessonStudentAttendance.ClassType.choices, required=False, write_only=True)
+    class_course = serializers.ChoiceField(choices=Student.Course.choices, required=False, write_only=True)
     approve_attendance_student = serializers.IntegerField(min_value=1, required=False, write_only=True)
     student_attendance = serializers.SerializerMethodField()
 
     def get_student_attendance(self, lesson):
         people = list(lesson.students.all()) or [lesson.student]
         marks = {mark.student_id: mark for mark in lesson.student_attendance.all()}
-        return [{"student": person.pk, "name": person.name, "attendance": lesson.attendance_for(person.pk), "attendance_approved": bool(marks.get(person.pk) and marks[person.pk].approved), "availability": lesson.availability_for(person.pk)} for person in people]
+        return [{"student": person.pk, "name": person.name, "courses": [{"code": code, "label": dict(Student.Course.choices)[code]} for code in person.course_codes], "course": marks[person.pk].course if person.pk in marks else "", "attendance": lesson.attendance_for(person.pk), "class_type": marks[person.pk].class_type if person.pk in marks else "", "attendance_approved": bool(marks.get(person.pk) and marks[person.pk].approved), "availability": lesson.availability_for(person.pk)} for person in people]
 
     previous_students = serializers.SerializerMethodField()
 
@@ -93,6 +95,32 @@ class LessonSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"attendance_student": "Choose an existing lesson and an attendance status."})
             if marking_student not in {person.pk for person in participants}:
                 raise serializers.ValidationError({"attendance_student": "This student is not in the lesson."})
+            person = next(person for person in participants if person.pk == marking_student)
+            reservation = getattr(self.instance, "vehicle_reservation", None)
+            vehicle_kind = reservation.vehicle.kind if reservation else None
+            matches = [code for code in person.course_codes if code == vehicle_kind or
+                (vehicle_kind == "two-wheeler" and code.startswith("two-wheeler"))]
+            course = attrs.get("class_course") or (matches[0] if len(matches) == 1 else
+                person.course_codes[0] if len(person.course_codes) == 1 else "")
+            if course and course not in person.course_codes:
+                raise serializers.ValidationError({"class_course": "Choose one of this student's courses."})
+            if course and vehicle_kind and not (course == vehicle_kind or
+                (vehicle_kind == "two-wheeler" and course.startswith("two-wheeler"))):
+                raise serializers.ValidationError({"class_course": "The course must match the reserved vehicle."})
+            if attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) and not course:
+                raise serializers.ValidationError({"class_course": "Choose the course for this lesson."})
+            if course:
+                attrs["class_course"] = course
+            car = course in ("manual", "automatic")
+            if attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) and car:
+                if attrs.get("class_type") not in (LessonStudentAttendance.ClassType.ROAD, LessonStudentAttendance.ClassType.H):
+                    raise serializers.ValidationError({"class_type": "Choose Road class or H class for a car lesson."})
+            elif attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
+                if attrs.get("class_type") not in (None, LessonStudentAttendance.ClassType.GENERAL):
+                    raise serializers.ValidationError({"class_type": "Road and H class apply to car courses."})
+                attrs["class_type"] = LessonStudentAttendance.ClassType.GENERAL
+        if ("class_type" in attrs or "class_course" in attrs) and marking_student is None:
+            raise serializers.ValidationError({"class_type": "Select the student whose class type you are marking."})
         if approving_student is not None:
             from accounts.roles import staff_role
             request = self.context.get("request")
@@ -144,6 +172,8 @@ class LessonSerializer(serializers.ModelSerializer):
         Lesson.objects.filter(pk=instance.pk).update(starts_at=F("starts_at"))
         instance = Lesson.objects.get(pk=instance.pk)
         marking_student = validated_data.pop("attendance_student", None)
+        class_type = validated_data.pop("class_type", "")
+        class_course = validated_data.pop("class_course", "")
         approving_student = validated_data.pop("approve_attendance_student", None)
         individual_status = validated_data.pop("attendance", None) if marking_student is not None else None
         if marking_student is not None:
@@ -154,7 +184,10 @@ class LessonSerializer(serializers.ModelSerializer):
                 LessonStudentAttendance.objects.get_or_create(lesson=instance, student=person, defaults={"attendance": instance.attendance})
             if marking_student not in {p.pk for p in current_people}:
                 raise serializers.ValidationError({"attendance_student": "This student is no longer in the lesson. Reload and try again."})
-            LessonStudentAttendance.objects.filter(lesson=instance, student_id=marking_student).update(attendance=individual_status, approved_at=None, approved_by=None)
+            LessonStudentAttendance.objects.filter(lesson=instance, student_id=marking_student).update(
+                attendance=individual_status, class_type=class_type if individual_status in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) else "",
+                course=class_course if individual_status in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) else "",
+                approved_at=None, approved_by=None)
         if approving_student is not None:
             mark = LessonStudentAttendance.objects.filter(lesson=instance, student_id=approving_student).first()
             if mark is None or mark.attendance not in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE):
@@ -194,7 +227,7 @@ class LessonSerializer(serializers.ModelSerializer):
         model = Lesson
         validators = []  # Scheduling checks cover both primary and group students.
         fields = (
-            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "approve_attendance_student", "student_attendance", "previous_students", "instructor", "instructor_name", "branch",
+            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "class_type", "class_course", "approve_attendance_student", "student_attendance", "previous_students", "instructor", "instructor_name", "branch",
             "starts_at", "ends_at", "duration_minutes", "attendance", "vehicle_registration", "route", "learner_count",
         )
 

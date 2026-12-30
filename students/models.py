@@ -37,6 +37,7 @@ class Student(models.Model):
     enrolled_on = models.DateField()
     planned_classes = models.PositiveSmallIntegerField(null=True, blank=True)
     course_plans = models.JSONField(default=dict, blank=True)
+    class_type_plans = models.JSONField(default=dict, blank=True)
     phone = models.CharField(max_length=32, blank=True)
     email = models.EmailField(blank=True)
     address = models.TextField(max_length=500, blank=True)
