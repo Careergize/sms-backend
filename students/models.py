@@ -12,7 +12,9 @@ class Student(models.Model):
         TWO_WHEELER = "two-wheeler", "Two-wheeler"
         TWO_WHEELER_GEAR = "two-wheeler-gear", "Two-wheeler with gear"
         TWO_WHEELER_AUTO = "two-wheeler-auto", "Two-wheeler without gear"
-        REFRESHER = "refresher", "Refresher"
+        PRACTICE_MANUAL = "practice-manual", "Practice · Manual"
+        PRACTICE_AUTO = "practice-auto", "Practice · Automatic"
+        REFRESHER = "refresher", "Practice (type not recorded)"
 
     class Status(models.TextChoices):
         ENROLLED = "enrolled", "Enrolled"

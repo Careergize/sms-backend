@@ -1,5 +1,19 @@
 from rest_framework import serializers
 
+CAR_COURSES = {"manual", "automatic", "practice-manual", "practice-auto"}
+
+
+def matches_vehicle(course, vehicle_kind):
+    if not vehicle_kind:
+        return False
+    if course == "practice-manual":
+        return vehicle_kind == "manual"
+    if course == "practice-auto":
+        return vehicle_kind == "automatic"
+    if course == "refresher":
+        return vehicle_kind in ("manual", "automatic")
+    return course == vehicle_kind or (vehicle_kind == "two-wheeler" and course.startswith("two-wheeler"))
+
 
 def assign_courses(attrs, instance=None):
     if "courses" in attrs:

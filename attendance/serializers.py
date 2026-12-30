@@ -1,5 +1,6 @@
 from django.utils import timezone
 from rest_framework import serializers
+from students.courses import CAR_COURSES
 
 from common.serializers import BranchFilterSerializer
 
@@ -48,7 +49,7 @@ class TrainingPlanUpdate(serializers.Serializer):
             if "course_plans" not in attrs:
                 raise serializers.ValidationError("Class type plans require course plans.")
             for code, split in attrs["class_type_plans"].items():
-                if code not in ("manual", "automatic") or not isinstance(split, dict) or set(split) != {"road", "h"}:
+                if code not in CAR_COURSES or not isinstance(split, dict) or set(split) != {"road", "h"}:
                     raise serializers.ValidationError("Enter Road and H class plans for car courses.")
                 if any(type(value) is not int or not 0 <= value <= 32767 for value in split.values()):
                     raise serializers.ValidationError("Class counts must be non-negative whole numbers.")

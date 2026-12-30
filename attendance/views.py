@@ -12,6 +12,7 @@ from branches.models import Branch
 from instructors.models import Instructor
 from lessons.models import Lesson, LessonStudentAttendance
 from students.models import Student
+from students.courses import CAR_COURSES, matches_vehicle
 
 from accounts.scope import scope_queryset, reception_branch
 from .models import Attendance
@@ -59,7 +60,7 @@ def training_totals(people, request=None):
             {"course": code, "label": dict(Student.Course.choices)[code], **blank(value),
              **({"class_types": {"planned": person.class_type_plans.get(code) or
                   ({"road": 20, "h": 5} if value in (None, 25) else None),
-                  "road": 0, "h": 0, "unclassified": 0}} if code in ("manual", "automatic") else {})}
+                  "road": 0, "h": 0, "unclassified": 0}} if code in CAR_COURSES else {})}
             for code, value in plans.items()
         ], "unassigned": blank(None)}
     lessons = Lesson.objects.filter(Q(student_id__in=ids) | Q(students__pk__in=ids) | Q(student_attendance__student_id__in=ids)).distinct().select_related("vehicle_reservation__vehicle").prefetch_related("students", "student_attendance")
@@ -82,7 +83,7 @@ def training_totals(people, request=None):
                 row[metric] += 1
                 reservation = getattr(lesson, "vehicle_reservation", None)
                 kind = reservation.vehicle.kind if reservation else None
-                candidates = [course for course in row["courses"] if course["course"] == kind or (kind == "two-wheeler" and course["course"].startswith("two-wheeler"))]
+                candidates = [course for course in row["courses"] if matches_vehicle(course["course"], kind)]
                 if mark and mark.course:
                     candidates = [course for course in row["courses"] if course["course"] == mark.course]
                 if len(row["courses"]) == 1 and not kind:
@@ -212,8 +213,7 @@ class ClassHistoryAPIView(APIView):
             status = lesson.attendance_for(student_id)
             reservation = getattr(lesson, "vehicle_reservation", None)
             vehicle_kind = reservation.vehicle.kind if reservation else None
-            courses = [code for code in student.course_codes if code == vehicle_kind or
-                (vehicle_kind == "two-wheeler" and code.startswith("two-wheeler"))]
+            courses = [code for code in student.course_codes if matches_vehicle(code, vehicle_kind)]
             if mark and mark.course:
                 courses = [mark.course]
             if not vehicle_kind and len(student.course_codes) == 1:

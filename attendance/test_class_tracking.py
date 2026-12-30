@@ -14,11 +14,33 @@ from instructors.models import Instructor
 from lessons.models import Lesson, LessonStudentAttendance
 from lessons.serializers import LessonSerializer
 from students.models import Student
+from students.courses import matches_vehicle
 from .views import ClassHistoryAPIView, training_totals
 from .serializers import TrainingPlanUpdate
 
 
 class ClassTrackingTests(TestCase):
+    def test_practice_courses_match_vehicle_and_track_car_classes(self):
+        self.assertTrue(matches_vehicle("practice-manual", "manual"))
+        self.assertFalse(matches_vehicle("practice-manual", "automatic"))
+        self.assertTrue(matches_vehicle("practice-auto", "automatic"))
+        self.assertFalse(matches_vehicle("practice-auto", "manual"))
+        self.assertFalse(matches_vehicle("practice-auto", "two-wheeler"))
+        self.student.courses = ["practice-manual", "practice-auto"]
+        self.student.course = "practice-manual"
+        self.student.course_plans = {"practice-manual": 10, "practice-auto": 5}
+        self.student.class_type_plans = {"practice-manual": {"road": 8, "h": 2}}
+        self.student.save()
+        serializer = LessonSerializer(self.lesson, data={"attendance": "present", "attendance_student": self.student.pk,
+            "class_course": "practice-manual", "class_type": "road"}, partial=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+        mark = LessonStudentAttendance.objects.get(lesson=self.lesson, student=self.student)
+        mark.approved_at = timezone.now()
+        mark.save()
+        courses = training_totals([self.student])[self.student.pk]["courses"]
+        self.assertEqual(next(c for c in courses if c["course"] == "practice-manual")["class_types"]["road"], 1)
+        self.assertEqual(next(c for c in courses if c["course"] == "practice-auto")["completed"], 0)
     def setUp(self):
         self.branch = Branch.objects.create(code="KUL", name="Kulathoor")
         self.student = Student.objects.create(code="student", name="Student", branch=self.branch,

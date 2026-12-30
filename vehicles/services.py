@@ -1,6 +1,8 @@
 from datetime import timedelta
 
+from students.courses import matches_vehicle
 from django.db import transaction
+from students.courses import matches_vehicle
 from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -61,9 +63,7 @@ def save_reservation(values, instance=None, reason="", new_student=None, lesson_
         for person in participants:
             if person.branch_id != vehicle.branch_id:
                 raise ValidationError({"vehicle": "All students must belong to the vehicle branch."})
-            if not any(vehicle.kind == course
-                       or (vehicle.kind == Vehicle.Kind.TWO_WHEELER and course in {"two-wheeler-gear", "two-wheeler-auto"})
-                       or (course == "refresher" and vehicle.kind != Vehicle.Kind.TWO_WHEELER)
+            if not any(matches_vehicle(course, vehicle.kind)
                        for course in person.course_codes):
                 raise ValidationError({"vehicle": "Select a vehicle that matches every selected student's course."})
         values.update(

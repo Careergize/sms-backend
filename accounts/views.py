@@ -19,6 +19,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from lessons.models import Lesson, LessonAvailability, LessonStudentAttendance
 from students.licences import document_response, licence_data, licence_students, validate_document
+from students.courses import CAR_COURSES, matches_vehicle
 from students.models import FeePaymentProof, LicenceDocument, LicenceRecord, Student, StudentMessage
 from .roles import staff_role
 from .models import StudentLoginAttempt
@@ -209,8 +210,7 @@ class StudentPortalAPIView(APIView):
                     lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED or
                     any(m.student_id == student.pk and not m.approved for m in lesson.student_attendance.all())),
                 "class_courses": [{"code": code, "label": dict(Student.Course.choices)[code]} for code in student.course_codes
-                    if not reservation or code == reservation.vehicle.kind or
-                    (reservation.vehicle.kind == "two-wheeler" and code.startswith("two-wheeler"))],
+                    if not reservation or matches_vehicle(code, reservation.vehicle.kind)],
             }
 
         upcoming_ids = {lesson.pk for lesson in lessons}
@@ -300,11 +300,10 @@ class StudentPortalAPIView(APIView):
                 if course not in student.course_codes:
                     raise serializers.ValidationError({"class_course": "Choose one of your enrolled courses."})
                 reservation = getattr(lesson, "vehicle_reservation", None)
-                if reservation and not (course == reservation.vehicle.kind or
-                        (reservation.vehicle.kind == "two-wheeler" and course.startswith("two-wheeler"))):
+                if reservation and not matches_vehicle(course, reservation.vehicle.kind):
                     raise serializers.ValidationError({"class_course": "Choose the course matching this lesson's vehicle."})
                 class_type = values.get("class_type", "")
-                if course in ("manual", "automatic"):
+                if course in CAR_COURSES:
                     if class_type not in ("road", "h"):
                         raise serializers.ValidationError({"class_type": "Choose Road or H class."})
                 else:

@@ -8,6 +8,7 @@ from common.serializers import BranchFilterSerializer
 
 from .models import Lesson, LessonStudentAttendance
 from students.models import Student
+from students.courses import CAR_COURSES, matches_vehicle
 from instructors.models import Instructor
 from vehicles.models import Vehicle
 
@@ -109,20 +110,18 @@ class LessonSerializer(serializers.ModelSerializer):
             person = next(person for person in participants if person.pk == marking_student)
             reservation = getattr(self.instance, "vehicle_reservation", None)
             vehicle_kind = reservation.vehicle.kind if reservation else None
-            matches = [code for code in person.course_codes if code == vehicle_kind or
-                (vehicle_kind == "two-wheeler" and code.startswith("two-wheeler"))]
+            matches = [code for code in person.course_codes if matches_vehicle(code, vehicle_kind)]
             course = attrs.get("class_course") or (matches[0] if len(matches) == 1 else
                 person.course_codes[0] if len(person.course_codes) == 1 else "")
             if course and course not in person.course_codes:
                 raise serializers.ValidationError({"class_course": "Choose one of this student's courses."})
-            if course and vehicle_kind and not (course == vehicle_kind or
-                (vehicle_kind == "two-wheeler" and course.startswith("two-wheeler"))):
+            if course and vehicle_kind and not matches_vehicle(course, vehicle_kind):
                 raise serializers.ValidationError({"class_course": "The course must match the reserved vehicle."})
             if attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) and not course:
                 raise serializers.ValidationError({"class_course": "Choose the course for this lesson."})
             if course:
                 attrs["class_course"] = course
-            car = course in ("manual", "automatic")
+            car = course in CAR_COURSES
             if attendance in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) and car:
                 if attrs.get("class_type") not in (LessonStudentAttendance.ClassType.ROAD, LessonStudentAttendance.ClassType.H):
                     raise serializers.ValidationError({"class_type": "Choose Road class or H class for a car lesson."})
