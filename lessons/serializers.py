@@ -18,6 +18,13 @@ class LessonSerializer(serializers.ModelSerializer):
     class_course = serializers.ChoiceField(choices=Student.Course.choices, required=False, write_only=True)
     approve_attendance_student = serializers.IntegerField(min_value=1, required=False, write_only=True)
     student_attendance = serializers.SerializerMethodField()
+    can_approve = serializers.SerializerMethodField()
+
+    def get_can_approve(self, lesson):
+        from accounts.roles import staff_role
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return bool(staff_role(user) == "instructor" and lesson.instructor.user_id == user.pk)
 
     def get_student_attendance(self, lesson):
         people = list(lesson.students.all()) or [lesson.student]
@@ -128,8 +135,9 @@ class LessonSerializer(serializers.ModelSerializer):
         if approving_student is not None:
             from accounts.roles import staff_role
             request = self.context.get("request")
-            if staff_role(getattr(request, "user", None)) not in ("instructor", "manager"):
-                raise serializers.ValidationError({"approve_attendance_student": "Only an instructor can approve lesson attendance."})
+            user = getattr(request, "user", None)
+            if staff_role(user) != "instructor" or not self.instance or self.instance.instructor.user_id != user.pk:
+                raise serializers.ValidationError({"approve_attendance_student": "Only the instructor assigned to this lesson can approve attendance."})
             if self.instance is None or approving_student not in {person.pk for person in participants}:
                 raise serializers.ValidationError({"approve_attendance_student": "This student is not in the lesson."})
         if marking_student is None and approving_student is None and attendance is not None:
@@ -193,6 +201,10 @@ class LessonSerializer(serializers.ModelSerializer):
                 course=class_course if individual_status in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE) else "",
                 approved_at=None, approved_by=None)
         if approving_student is not None:
+            from accounts.roles import staff_role
+            user = getattr(self.context.get("request"), "user", None)
+            if staff_role(user) != "instructor" or instance.instructor.user_id != user.pk:
+                raise serializers.ValidationError({"approve_attendance_student": "Only the instructor assigned to this lesson can approve attendance."})
             mark = LessonStudentAttendance.objects.filter(lesson=instance, student_id=approving_student).first()
             if mark is None or mark.attendance not in (Lesson.Attendance.PRESENT, Lesson.Attendance.LATE, Lesson.Attendance.ABSENT):
                 raise serializers.ValidationError({"approve_attendance_student": "Mark attendance before approving it."})
@@ -231,7 +243,7 @@ class LessonSerializer(serializers.ModelSerializer):
         model = Lesson
         validators = []  # Scheduling checks cover both primary and group students.
         fields = (
-            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "class_type", "class_course", "approve_attendance_student", "student_attendance", "previous_students", "instructor", "instructor_name", "branch",
+            "id", "student", "students", "student_name", "student_names", "branch_id", "vehicle", "attendance_student", "class_type", "class_course", "approve_attendance_student", "student_attendance", "previous_students", "can_approve", "instructor", "instructor_name", "branch",
             "starts_at", "ends_at", "duration_minutes", "attendance", "vehicle_registration", "route", "learner_count",
         )
 

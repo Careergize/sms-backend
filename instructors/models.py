@@ -1,9 +1,11 @@
 from django.db import models
+from django.conf import settings
 
 from branches.models import Branch
 
 
 class Instructor(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="instructor_profile")
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         ON_LEAVE = "on-leave", "On leave"

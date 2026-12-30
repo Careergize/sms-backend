@@ -3,6 +3,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -73,8 +74,18 @@ class ClassTrackingTests(TestCase):
         mark = LessonStudentAttendance.objects.get(lesson=self.lesson, student=self.student)
         self.assertEqual((mark.course, mark.class_type, mark.approved), ("manual", "h", False))
         self.assertEqual(training_totals([self.student])[self.student.pk]["completed"], 0)
+        instructor_user = get_user_model().objects.create_user(username="assigned", is_staff=True)
+        instructor_user.groups.add(Group.objects.get_or_create(name="Instructor")[0])
+        self.instructor.user = instructor_user
+        self.instructor.save(update_fields=["user"])
+        other_user = get_user_model().objects.create_user(username="other", is_staff=True)
+        other_user.groups.add(Group.objects.get_or_create(name="Instructor")[0])
+        for user in (other_user, self.user):
+            serializer = LessonSerializer(self.lesson, data={"approve_attendance_student": self.student.pk},
+                partial=True, context={"request": SimpleNamespace(user=user)})
+            self.assertFalse(serializer.is_valid())
         serializer = LessonSerializer(self.lesson, data={"approve_attendance_student": self.student.pk},
-            partial=True, context={"request": SimpleNamespace(user=self.user)})
+            partial=True, context={"request": SimpleNamespace(user=instructor_user)})
         self.assertTrue(serializer.is_valid(), serializer.errors)
         serializer.save()
         mark.refresh_from_db()
