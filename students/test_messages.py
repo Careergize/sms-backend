@@ -72,3 +72,22 @@ class StudentMessageTests(TestCase):
             response = self.staff.post("/api/students/messages/", {"student": self.student.pk, "title": "Reminder", "body": "Check portal", **values}, format="json")
             self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(StudentMessage.objects.count(), 0)
+
+    def test_bulk_delivery_is_private_scoped_and_atomic(self):
+        reception = self.user("reception")
+        StaffBranch.objects.create(user=reception, branch=self.student.branch)
+        self.staff.force_authenticate(reception)
+        branch = Branch.objects.create(code="other", name="Other branch")
+        outside = Student.objects.create(code="outside", name="Outside", branch=branch, course="manual", enrolled_on=date.today())
+        values = {"students": [self.student.pk, outside.pk], "title": "Notice", "body": "Check your schedule."}
+        self.assertEqual(self.staff.post("/api/students/messages/", values, format="json").status_code, 400)
+        self.assertFalse(StudentMessage.objects.exists())
+        values["students"] = [self.student.pk, self.other.pk]
+        result = self.staff.post("/api/students/messages/", values, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.data["sent_count"], 2)
+        self.assertEqual(StudentMessage.objects.filter(sender=reception).count(), 2)
+        self.assertEqual(len(self.portal.get("/api/auth/student-portal/").data["messages"]), 1)
+        values["students"] = [self.student.pk, self.student.pk]
+        self.assertEqual(self.staff.post("/api/students/messages/", values, format="json").status_code, 400)
+        self.assertEqual(StudentMessage.objects.count(), 2)
