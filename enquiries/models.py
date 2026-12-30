@@ -9,6 +9,7 @@ class Enquiry(models.Model):
         REJECTED = "rejected", "Rejected"
 
     name = models.CharField(max_length=120)
+    branch = models.ForeignKey("branches.Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="enquiries")
     phone = models.CharField(max_length=32)
     email = models.EmailField(blank=True)
     programme = models.CharField(max_length=320, default="General enquiry")

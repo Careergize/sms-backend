@@ -11,6 +11,43 @@ from .views import RegistrationApprovalAPIView, RegistrationAccessAPIView, Regis
 from branches.models import Branch
 from students.models import Student
 from students.serializers import StudentSerializer
+from django.contrib.auth.models import Group
+from accounts.models import StaffBranch
+from .views import EnquiryCollectionAPIView
+from .serializers import PublicEnquirySerializer
+
+
+class BranchEnquiryTests(TestCase):
+    def setUp(self):
+        self.a = Branch.objects.create(code="KUL", name="Kulathoor")
+        self.b = Branch.objects.create(code="VAN", name="Vanchiyoor")
+        self.user = get_user_model().objects.create_user(username="desk", is_staff=True)
+        self.user.groups.add(Group.objects.get_or_create(name="Reception")[0])
+        StaffBranch.objects.create(user=self.user, branch=self.a)
+        self.factory = APIRequestFactory()
+
+    def test_reception_sees_only_assigned_branch_including_pending(self):
+        local = Enquiry.objects.create(name="Local", phone="123", branch=self.a, message="Student registration request\nDate of birth: 1994-07-26")
+        Enquiry.objects.create(name="Other", phone="456", branch=self.b)
+        Enquiry.objects.create(name="Unassigned", phone="789")
+        request = self.factory.get("/api/enquiries/")
+        force_authenticate(request, user=self.user)
+        response = EnquiryCollectionAPIView.as_view()(request)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["id"] for row in response.data], [local.pk])
+        request = self.factory.get("/api/enquiries/?branch=VAN")
+        force_authenticate(request, user=self.user)
+        self.assertEqual(EnquiryCollectionAPIView.as_view()(request).data, [])
+
+    def test_public_branch_and_legacy_registration(self):
+        serializer = PublicEnquirySerializer(data={"name": "Applicant", "phone": "1234567890",
+            "branch": "KUL", "message": "Student registration request\nDate of birth: 1994-07-26"})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.save().branch, self.a)
+        legacy = PublicEnquirySerializer(data={"name": "Applicant", "phone": "1234567890",
+            "message": "Student registration request\nDate of birth: 1994-07-26\nPreferred branch: Kulathoor (KUL)"})
+        self.assertTrue(legacy.is_valid(), legacy.errors)
+        self.assertEqual(legacy.save().branch, self.a)
 
 
 class RegistrationStudentCodeTests(TestCase):

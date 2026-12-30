@@ -18,13 +18,14 @@ class EnquirySerializer(serializers.ModelSerializer):
         model = Enquiry
         fields = (
             "id", "name", "phone", "email", "programme", "message",
-            "status", "created_at", "rejection_reason",
+            "status", "created_at", "rejection_reason", "branch",
         )
         read_only_fields = ("rejection_reason",)
 
 
 class EnquiryFilters(serializers.Serializer):
     status = serializers.ChoiceField(choices=Enquiry.Status.choices, required=False)
+    branch = serializers.SlugField(required=False)
 
 
 def registration_birth_date(message):
@@ -45,6 +46,22 @@ def registration_birth_date(message):
     return birth_date
 
 class PublicEnquirySerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        if not attrs.get("branch") and attrs.get("message", "").startswith("Student registration request"):
+            import re
+            from branches.models import Branch
+            match = re.search(r"^Preferred branch: .* \(([A-Za-z0-9_-]+)\)\r?$", attrs["message"], re.MULTILINE)
+            if match:
+                branch = Branch.objects.filter(pk=match.group(1), is_active=True).first()
+                if branch:
+                    attrs["branch"] = branch
+        return attrs
+
+    def validate_branch(self, branch):
+        if branch and not branch.is_active:
+            raise serializers.ValidationError("Choose an active branch.")
+        return branch
+
     def validate_message(self, message):
         if message.splitlines()[:1] == ["Student registration request"]:
             registration_birth_date(message)
@@ -52,4 +69,4 @@ class PublicEnquirySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Enquiry
-        fields = ("name", "phone", "email", "programme", "message")
+        fields = ("name", "phone", "email", "programme", "message", "branch")

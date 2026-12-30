@@ -65,7 +65,7 @@ class RegistrationApprovalAPIView(CollectionAPIView):
             pk=identifier, status__in=[Enquiry.Status.NEW, Enquiry.Status.CONTACTED],
             message__startswith="Student registration request\n",
         )
-        if not pending.update(status=Enquiry.Status.CLOSED):
+        if not pending.update(status=Enquiry.Status.CLOSED, branch=fields.validated_data["branch"]):
             return Response({"detail": "This registration is no longer pending."}, status=status.HTTP_409_CONFLICT)
         enquiry = Enquiry.objects.get(pk=identifier)
         birth_date = registration_birth_date(enquiry.message) if "Date of birth: " in enquiry.message else None
