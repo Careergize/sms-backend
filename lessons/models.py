@@ -1,5 +1,7 @@
 from django.db import models
 from django.conf import settings
+from datetime import timedelta
+from django.core.validators import MinValueValidator, MaxValueValidator
 
 from instructors.models import Instructor
 from students.models import Student
@@ -20,7 +22,12 @@ class Lesson(models.Model):
     route = models.CharField(max_length=240, blank=True)
     learner_count = models.PositiveSmallIntegerField(default=1)
     starts_at = models.DateTimeField(db_index=True)
+    duration_minutes = models.PositiveSmallIntegerField(default=60, validators=[MinValueValidator(1), MaxValueValidator(1440)])
     attendance = models.CharField(max_length=12, choices=Attendance, default=Attendance.SCHEDULED)
+
+    @property
+    def ends_at(self):
+        return self.starts_at + timedelta(minutes=self.duration_minutes)
 
     class Meta:
         ordering = ("starts_at", "pk")

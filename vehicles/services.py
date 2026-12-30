@@ -68,7 +68,7 @@ def save_reservation(values, instance=None, reason="", new_student=None, lesson_
                 raise ValidationError({"vehicle": "Select a vehicle that matches every selected student's course."})
         values.update(
             lesson=lesson, starts_at=lesson.starts_at,
-            ends_at=lesson.starts_at + timedelta(hours=1), instructor=lesson.instructor,
+            ends_at=lesson.ends_at, instructor=lesson.instructor,
         )
     start, end = get("starts_at"), get("ends_at")
     if start is None or end is None or start >= end:

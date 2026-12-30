@@ -73,7 +73,7 @@ def training_totals(people, request=None):
             elif lesson.starts_at <= now and attendance == Lesson.Attendance.ABSENT:
                 metric = "absent"
             elif attendance == Lesson.Attendance.SCHEDULED:
-                metric = "upcoming" if lesson.starts_at + timedelta(minutes=Lesson.DURATION_MINUTES) > now else "awaiting_mark"
+                metric = "upcoming" if lesson.ends_at > now else "awaiting_mark"
             if metric:
                 row[metric] += 1
                 reservation = getattr(lesson, "vehicle_reservation", None)

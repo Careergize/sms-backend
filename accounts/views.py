@@ -159,10 +159,9 @@ class StudentPortalAPIView(APIView):
         licence["documents"].pop("supporting", None)
         now = timezone.now()
         records = list(Lesson.objects.filter(Q(student=student) | Q(students=student) | Q(student_attendance__student=student)).distinct().select_related("instructor__branch", "vehicle_reservation__vehicle").prefetch_related("student_attendance", "availability_responses"))
-        duration = timedelta(minutes=Lesson.DURATION_MINUTES)
         lessons = [
             lesson for lesson in records
-            if lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration > now
+            if lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.ends_at > now
         ]
         def approved(lesson):
             mark = next((item for item in lesson.student_attendance.all() if item.student_id == student.pk), None)
@@ -195,10 +194,10 @@ class StudentPortalAPIView(APIView):
                 "availability": lesson.availability_for(student.pk),
                 "can_set_availability": lesson.starts_at > now and lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED,
                 "starts_at": lesson.starts_at.isoformat(),
-                "ends_at": (lesson.starts_at + duration).isoformat(),
+                "ends_at": lesson.ends_at.isoformat(),
                 "date": timezone.localdate(lesson.starts_at),
-                "in_progress": lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at <= now < lesson.starts_at + duration,
-                "attendance_pending": lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at + duration <= now,
+                "in_progress": lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.starts_at <= now < lesson.ends_at,
+                "attendance_pending": lesson.attendance_for(student.pk) == Lesson.Attendance.SCHEDULED and lesson.ends_at <= now,
                 "branch": student.branch.name,
                 "instructor": lesson.instructor.name,
                 "vehicle": reservation.vehicle.registration if reservation else None,
