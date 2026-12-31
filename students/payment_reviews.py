@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -14,7 +12,6 @@ from .models import FeePaymentProof, Student
 class ReviewDecision(serializers.Serializer):
     decision = serializers.ChoiceField(choices=("approve", "reject"))
     note = serializers.CharField(max_length=300, required=False, allow_blank=True)
-    legacy_credit = serializers.BooleanField(required=False)
 
 
 class PaymentReviewCollectionAPIView(APIView):
@@ -55,23 +52,19 @@ class PaymentReviewAPIView(APIView):
                 raise serializers.ValidationError({"note": "Enter a reason for rejection."})
             proof.review_status = FeePaymentProof.ReviewStatus.REJECTED
         else:
-            if proof.review_status == FeePaymentProof.ReviewStatus.LEGACY and "legacy_credit" not in values:
-                raise serializers.ValidationError({"legacy_credit": "Confirm whether this payment is already included in the balance."})
-            credit = proof.review_status != FeePaymentProof.ReviewStatus.LEGACY or values["legacy_credit"]
-            if credit:
-                if proof.reference and FeePaymentProof.objects.filter(
-                    student=student, reference__iexact=proof.reference,
-                    review_status=FeePaymentProof.ReviewStatus.APPROVED,
-                ).exclude(pk=proof.pk).exists():
-                    raise serializers.ValidationError({"detail": "A payment with this reference was already approved."})
-                if student.total_fee is None or student.amount_paid is None:
-                    raise serializers.ValidationError({"detail": "Set the student's total fee and amount paid before approving."})
-                paid = student.amount_paid + proof.amount
-                if paid > student.total_fee:
-                    raise serializers.ValidationError({"detail": "This payment exceeds the outstanding balance. Check the account and receipt."})
-                student.amount_paid = paid
-                student.payment = Student.Payment.PAID if paid == student.total_fee else Student.Payment.UNPAID
-                student.save(update_fields=["amount_paid", "payment"])
+            if proof.reference and FeePaymentProof.objects.filter(
+                student=student, reference__iexact=proof.reference,
+                review_status=FeePaymentProof.ReviewStatus.APPROVED,
+            ).exclude(pk=proof.pk).exists():
+                raise serializers.ValidationError({"detail": "A payment with this reference was already approved."})
+            if student.total_fee is None or student.amount_paid is None:
+                raise serializers.ValidationError({"detail": "Set the student's total fee and amount paid before approving."})
+            paid = student.amount_paid + proof.amount
+            if paid > student.total_fee:
+                raise serializers.ValidationError({"detail": "This payment exceeds the outstanding balance. Check the account and receipt."})
+            student.amount_paid = paid
+            student.payment = Student.Payment.PAID if paid == student.total_fee else Student.Payment.UNPAID
+            student.save(update_fields=["amount_paid", "payment"])
             proof.review_status = FeePaymentProof.ReviewStatus.APPROVED
         proof.reviewed_at = timezone.now()
         proof.reviewed_by = request.user

@@ -40,14 +40,13 @@ class PaymentReviewTests(APITestCase):
         self.student.refresh_from_db()
         self.assertEqual(self.student.amount_paid, Decimal("3000"))
 
-    def test_legacy_requires_reconciliation(self):
+    def test_older_receipt_approves_and_updates_balance(self):
         self.proof.review_status = "legacy"
         self.proof.save(update_fields=["review_status"])
         path = f"{self.url}{self.proof.pk}/"
-        self.assertEqual(self.client.post(path, {"decision": "approve"}, format="json").status_code, 400)
-        self.assertEqual(self.client.post(path, {"decision": "approve", "legacy_credit": False}, format="json").status_code, 200)
+        self.assertEqual(self.client.post(path, {"decision": "approve"}, format="json").status_code, 200)
         self.student.refresh_from_db()
-        self.assertEqual(self.student.amount_paid, Decimal("2000"))
+        self.assertEqual(self.student.amount_paid, Decimal("3000"))
 
     def test_manager_sees_all_branches(self):
         manager = get_user_model().objects.create_user(username="manager", is_staff=True, is_superuser=True)
