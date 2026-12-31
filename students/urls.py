@@ -4,10 +4,13 @@ from .messages import StudentMessageCollectionAPIView
 from .licences import LicenceDownloadAPIView, LicenceForm14APIView, LicenceRecordAPIView, LicenceRegisterAPIView
 
 from .views import StudentAccessAPIView, FeeProofDownloadAPIView, StudentCollectionAPIView, StudentDetailAPIView
+from .payment_reviews import PaymentReviewCollectionAPIView, PaymentReviewAPIView
 
 urlpatterns = [
     path("messages/", StudentMessageCollectionAPIView.as_view()),
     path("fee-proofs/<int:identifier>/", FeeProofDownloadAPIView.as_view()),
+    path("payment-reviews/", PaymentReviewCollectionAPIView.as_view()),
+    path("payment-reviews/<int:identifier>/", PaymentReviewAPIView.as_view()),
     path("", StudentCollectionAPIView.as_view()),
     path("licences/", LicenceRegisterAPIView.as_view()),
     re_path(r"^licences/export\.(?P<extension>xlsx|pdf)$", LicenceRegisterAPIView.as_view()),

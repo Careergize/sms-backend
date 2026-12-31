@@ -178,7 +178,7 @@ class StudentPortalAPIView(APIView):
             str(student.total_fee - student.amount_paid)
             if student.total_fee is not None and student.amount_paid is not None else None
         )
-        summary["payment_proofs"] = list(student.fee_proofs.values("id", "amount", "reference", "created_at"))
+        summary["payment_proofs"] = list(student.fee_proofs.values("id", "amount", "reference", "created_at", "review_status", "review_note"))
         instructors = {}
         if student.instructor:
             instructors[student.instructor_id] = student.instructor

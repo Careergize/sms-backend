@@ -85,6 +85,12 @@ class StudentMessage(models.Model):
 
 
 class FeePaymentProof(models.Model):
+    class ReviewStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        LEGACY = "legacy", "Needs reconciliation"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="fee_proofs")
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     reference = models.CharField(max_length=100, blank=True)
@@ -92,6 +98,10 @@ class FeePaymentProof(models.Model):
     content_type = models.CharField(max_length=32)
     data = models.BinaryField()
     created_at = models.DateTimeField(auto_now_add=True)
+    review_status = models.CharField(max_length=12, choices=ReviewStatus.choices, default=ReviewStatus.PENDING)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    review_note = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ("-created_at", "-id")

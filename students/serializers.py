@@ -90,7 +90,7 @@ class StudentDetailSerializer(StudentSerializer):
         fields = StudentSerializer.Meta.fields + ("pending_amount", "instructor_name", "branch_name", "branch_area", "lessons", "payment_proofs")
 
     def get_payment_proofs(self, student):
-        return list(student.fee_proofs.values("id", "amount", "reference", "created_at"))
+        return list(student.fee_proofs.values("id", "amount", "reference", "created_at", "review_status", "review_note"))
 
     def get_pending_amount(self, student):
         if student.total_fee is not None and student.amount_paid is not None:

@@ -18,13 +18,15 @@ class FeeProofDownloadAPIView(APIView):
     @transaction.atomic
     def patch(self, request, identifier):
         proof = get_object_or_404(FeePaymentProof.objects.select_for_update(), pk=identifier)
+        if proof.review_status in (FeePaymentProof.ReviewStatus.APPROVED, FeePaymentProof.ReviewStatus.REJECTED):
+            return Response({"detail": "Reviewed payment details cannot be changed."}, status=409)
         serializer = FeePaymentProofEditSerializer(proof, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, headers={"Cache-Control": "no-store"})
 
     def get(self, request, identifier):
-        proof = get_object_or_404(FeePaymentProof, pk=identifier)
+        proof = get_object_or_404(scope_queryset(FeePaymentProof.objects.all(), request), pk=identifier)
         response = attachment(BytesIO(proof.data), proof.name, proof.content_type)
         response["Cache-Control"] = "no-store"
         response["X-Content-Type-Options"] = "nosniff"

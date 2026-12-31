@@ -25,7 +25,7 @@ def scope_queryset(queryset, request):
              "vehicles.reservation": "vehicle__branch_id", "vehicles.maintenance": "vehicle__branch_id",
              "vehicles.fuelentry": "branch_id", "students.studentmessage": "student__branch_id",
              "students.licencerecord": "student__branch_id", "students.licencedocument": "record__student__branch_id",
-             "enquiries.enquiry": "branch_id"}
+             "enquiries.enquiry": "branch_id", "students.feepaymentproof": "student__branch_id"}
     if label == "lessons.lesson":
         # Exclude mixed-branch history as well as current participants, preventing nested name leaks.
         queryset = queryset.filter(student__branch_id=branch, instructor__branch_id=branch)

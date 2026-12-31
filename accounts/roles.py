@@ -22,6 +22,9 @@ class StaffRolePermission(BasePermission):
             return True
         if path == "/api/auth/finance/":
             return role == "reception" and request.method in (*SAFE_METHODS, "PATCH")
+        if path.startswith("/api/students/payment-reviews/") or path.startswith("/api/students/fee-proofs/"):
+            return role == "manager" or (role == "reception" and request.method in (*SAFE_METHODS, "POST") and
+                (path.startswith("/api/students/payment-reviews/") or request.method in SAFE_METHODS))
         if role == "manager":
             return True
         if path == "/api/students/messages/":
