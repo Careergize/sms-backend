@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.db import transaction
 from decimal import Decimal
 from django.utils import timezone
 
@@ -7,7 +8,7 @@ from rest_framework import serializers
 from common.serializers import BranchFilterSerializer
 from lessons.serializers import LessonSerializer
 
-from .models import Student, FeePaymentProof
+from .models import Student, FeePaymentProof, LicenceRecord
 from .courses import assign_courses
 
 
@@ -65,6 +66,16 @@ class StudentSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         data["courses"] = instance.course_codes
         return data
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        previous = instance.parivahan_application_number
+        student = super().update(instance, validated_data)
+        if "parivahan_application_number" in validated_data and student.parivahan_application_number != previous:
+            LicenceRecord.objects.filter(student=student, ll_application__in=("", previous)).update(
+                ll_application=student.parivahan_application_number
+            )
+        return student
 
 
 class StudentDetailSerializer(StudentSerializer):

@@ -76,8 +76,10 @@ def licence_data(student):
     documents = {document.kind: document.name for document in record.documents.all()} if record.pk else {}
     data = dict(LicenceRecordSerializer(record).data)
     data["admission_date"] = data["admission_date"] or student.enrolled_on.isoformat()
+    # Registration supplies the application number until an RTO value is recorded.
+    data["ll_application"] = data["ll_application"] or student.parivahan_application_number
     statuses = []
-    if not record.ll_application:
+    if not data["ll_application"]:
         statuses.append("ll-application-pending")
     elif record.ll_result == LicenceRecord.Result.PENDING:
         statuses.append("ll-test-pending")
@@ -107,6 +109,7 @@ def licence_students():
 def student_row(student):
     return {
         "id": student.pk, "name": student.name, "code": student.code, "phone": student.phone,
+        "parivahan_application_number": student.parivahan_application_number,
         "birth_date": student.birth_date,
         "address": student.address, "guardian_name": student.guardian_name,
         "branch": student.branch.name, "branch_code": student.branch_id, "course": student.course, "courses": student.course_codes,
